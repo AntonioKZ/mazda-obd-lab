@@ -1,0 +1,21 @@
+# Piano generale e stato · obiettivo 2.0 Complete Edition
+La baseline non definiva pacchetti di lavoro. Questa ripartizione segue le dipendenze tecniche. Il rilascio rimane candidato fino al collaudo.
+
+| WP | Risultato nel codice | Criterio ancora aperto |
+|---|---|---|
+| 0 | Audit 1f2018b, verifica repository pubblico | chiuso |
+| 1 | Kotlin, Compose, wrapper 8.9, separazione UI e protocollo | verifica su Android 8 e 15 |
+| 2 | SPP, limiti di frame e timeout, lista comandi ammessi | connessione e recupero dopo perdita segnale |
+| 3 | Bitmap 01, catalogo, ricerca A6 | confronto quadro ed eventuale documentazione Mazda |
+| 4 | Dashboard adattiva e selezione persistente | leggibilità su telefono |
+| 5 | DTC 03/07/0A e due sensori DPF | confronto con strumento di riferimento |
+| 6 | Viaggi, stime, GPS e file locali | percorso campione e selettore documenti Android |
+| 7 | Simulatore, test JVM e controlli di sicurezza | collaudo integrato |
+| 8 | CI e pacchetto Android | installazione, firma stabile e accettazione fisica |
+| 9 | Contratto di scambio proposto | concordare importatore AutoCare Manager |
+
+## Architettura e vincoli
+MainActivity coordina una sessione alla volta. Elm serializza le richieste su RFCOMM e applica Obd.allowed prima di scrivere. Simulator sostituisce la funzione di interrogazione. Obd gestisce maschere, unità e codici. La UI riceve una mappa a fine ciclo con intervallo aggiuntivo di 500 ms su ELM. Il periodo dipende dall'adattatore. I PID nascosti continuano ad alimentare il viaggio. TripStats integra velocità e portata con trapezi, scarta intervalli oltre 15 secondi e calcola L/100 km solo su campioni abbinati dopo 100 m.
+
+## Roadmap di rilascio
+Prima verificare installazione e simulazione con la procedura di collaudo. Poi eseguire il banco fisico, registrare le differenze e ripetere i test dopo ogni correzione. Pubblicare una versione stabile solo con esito documentato e chiave di distribuzione custodita dal proprietario. Mantenere disabilitati i DID privi di evidenza. Avviare WP9 con campioni SIM e consenso esplicito per eventuali dati reali.

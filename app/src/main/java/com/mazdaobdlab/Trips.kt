@@ -30,7 +30,7 @@ private val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "long
     Obd.metrics.keys.sorted().map { Obd.command(it) }
 
 // Only numeric values and fixed source tokens are written. No free text in CSV.
-private fun exportTrip(file: File, output: OutputStream, json: Boolean) {
+internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
     if (!json) {
         file.inputStream().use { it.copyTo(output) }
         return

@@ -1,0 +1,14 @@
+# Mazda OBD Lab · 2.0 RC1
+Lettore offline per Android 8 o successivo. Veicolo di riferimento Mazda CX-3 1.8 Skyactiv-D 2018. La compatibilità specifica è ancora da verificare.
+
+## Prima sessione
+1. Avvia **Simulatore** senza permessi. Verifica gli strumenti, personalizza la selezione, registra un minuto e termina il viaggio. Scegli CSV o JSON nell'archivio. I dati sintetici hanno origine SIM.
+2. A veicolo fermo, associa nelle impostazioni Android un adattatore ELM327 Bluetooth Classic SPP affidabile. Accendi il quadro secondo le indicazioni del costruttore. Premi **Bluetooth**, autorizza la connessione e seleziona il dispositivo. La scansione parte automaticamente.
+3. Controlla la lista PID e leggi i DTC. Un dato assente non indica zero. L'odometro dipende da 01A6. Le letture DPF sono sperimentali. Non prendere decisioni di manutenzione sulla sola base dell'app.
+4. Per registrare un percorso mantieni l'app visibile. Il GPS è facoltativo e necessita di posizione precisa. Affida le operazioni a un passeggero. Il passaggio in background o la rotazione che ricrea l'attività interrompono la sessione. Prima di chiudere termina il viaggio.
+5. Le registrazioni restano nei dati privati senza backup. Scegli una destinazione locale per l'export offline. Una copia esportata può contenere coordinate e rimane dopo l'eliminazione dall'app.
+
+## Build
+Con JDK 17 e Android SDK 35 configurato, eseguire `./gradlew :app:testDebugUnitTest :app:assembleDebug`. Il primo build scarica dipendenze. L'APK è in `app/build/outputs/apk/debug/`. Le firme debug variano tra ambienti. Prima di disinstallare una versione firmata diversamente esportare i viaggi.
+
+[Audit](docs/AUDIT.md) · [Piano e avanzamento](docs/PLAN.md) · [PID](docs/PIDS.md) · [Collaudo](docs/TESTS.md) · [AutoCare](docs/WP9.md) · [Changelog](CHANGELOG.md)

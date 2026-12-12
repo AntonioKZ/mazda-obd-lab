@@ -14,7 +14,7 @@ class ObdTest {
     @Test fun multipleControllersAreMergedOnlyForSupportAndCodes() {
         assertEquals(setOf(5, 12), Obd.scan { "410008000000\r410000100000" })
         assertNull(Obd.decode(5, "410580\r410581"))
-        assertEquals(listOf("C1234", "U0123", "B0011"), Obd.dtcs("03", "43015134\r4302C1238011"))
+        assertEquals(listOf("C1234", "U0123", "B0011"), Obd.dtcs("03", "43015234\r4302C1238011"))
     }
 
     @Test fun odometerIsUnsignedAndRejectsSentinel() {
