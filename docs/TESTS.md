@@ -1,0 +1,33 @@
+# Rapporto di collaudo · 2.0 RC1
+Codice app 77c50ed. Android SDK 35, Gradle 8.9, OpenJDK 21 locale. Target Mazda CX-3 1.8 Skyactiv-D 2018.
+
+## Verifiche software
+- Build intermedia [c149306](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/48903181926) riuscita su Actions con l'interfaccia precedente. Il [run f28a246](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/48903353113) è fallito. Il test locale ha evidenziato una fixture C1134 al posto di C1234, corretta in 77c50ed.
+- Durante l'aggiunta del test di export il primo run Gradle locale ha dato 15/16 perché JSONObject.put era uno stub. Ripetuto con la dipendenza JVM org.json caricata, assembleDebug riuscito, testDebugUnitTest 16/16, nessun test saltato.
+- Tre prove sui frame ELM, tre sul protocollo, sette sul simulatore e sui limiti dei comandi, due sulle stime, una sui file. Il minuto sintetico con orologio controllato produce circa 0,9 km, 0,05 L e 5,56 L/100 km. Sono valori di prova.
+- Il test di conversione file usa una fixture locale. Non esercita il selettore documenti di Android.
+
+## Collaudo fisico da eseguire
+Registrare versione Android, modello telefono, adattatore e firmware, data, esito e scarti. Evitare VIN, indirizzi Bluetooth, coordinate e schermate con dati personali nel repository pubblico.
+
+| Passo | Criterio di accettazione | Esito |
+|---|---|---|
+| Installazione e avvio in modalità aereo | Simulatore senza richieste di accesso, nove strumenti disponibili, DTC P0133 e P2002 | da eseguire |
+| Preferenze e archivio | Scelte conservate al riavvio, file SIM leggibili nei due formati, cancellazione locale | da eseguire |
+| Permessi | Rifiuto Bluetooth o posizione gestito, GPS opzionale | da eseguire |
+| SPP a veicolo fermo | Associazione, inizializzazione, lista PID, disconnessione e riconnessione dopo perdita del collegamento | da eseguire |
+| Confronto con strumento diagnostico | Verificare giri, velocità, temperature e DTC senza cancellazioni. Annotare risposte assenti | da eseguire |
+| Odometro e DPF | Applicare il protocollo in PIDS.md. Nessuna rigenerazione forzata | da eseguire |
+| Percorso con passeggero | Confrontare km e consumi, controllare GPS disattivato e attivato, interruzione in background | da eseguire |
+
+Nessuna installazione Android, prova UI, prova su ECU o connessione GPS reale è attestata da questi test JVM.
+
+## Riscontro indipendente
+[GitHub Actions 77c50ed](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/48903570265) completato con successo su JDK 17. Sul debug locale apksigner ha confermato la firma v2, zipalign l'allineamento a 4 byte e aapt l'assenza del permesso INTERNET.
+
+## APK di collaudo
+assembleRelease, lintVitalRelease e testReleaseUnitTest riusciti. Gli stessi 16 test sono passati anche in release, zero saltati. Gradle ha incluso libandroidx.graphics.path.so senza rimuovere i simboli. APK firmato con chiave RC locale separata da Git. Verificate firme v2 e v3, zipalign 4, avvio dichiarato MainActivity, minSdk 26, target 35, assenza di INTERNET e del flag debuggable. Conservare la firma per gli aggiornamenti. L'artefatto debug di Actions ha una firma distinta.
+
+- File Mazda-OBD-Lab-2.0-rc1.apk
+- SHA-256 `fd949463677b5bced36a6c22db5393e49d3cf17b49127e5b290f5ca45026cb81`
+- Certificato SHA-256 `10445b2338694b70f041077d6b4b40e1d8b9f3020029e09c8597dea3336c318b`

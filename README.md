@@ -12,3 +12,6 @@ Lettore offline per Android 8 o successivo. Veicolo di riferimento Mazda CX-3 1.
 Con JDK 17 e Android SDK 35 configurato, eseguire `./gradlew :app:testDebugUnitTest :app:assembleDebug`. Il primo build scarica dipendenze. L'APK è in `app/build/outputs/apk/debug/`. Le firme debug variano tra ambienti. Prima di disinstallare una versione firmata diversamente esportare i viaggi.
 
 [Audit](docs/AUDIT.md) · [Piano e avanzamento](docs/PLAN.md) · [PID](docs/PIDS.md) · [Collaudo](docs/TESTS.md) · [AutoCare](docs/WP9.md) · [Changelog](CHANGELOG.md)
+
+## Candidato di rilascio
+Eseguire `./gradlew :app:assembleRelease :app:testReleaseUnitTest`. Per firmare impostare ANDROID_HOME, RC_KEYSTORE e RC_PASSWORD_FILE, quindi eseguire `scripts/sign-rc.sh /percorso/mazda.apk` con Build Tools 35.0.0. La procedura presuppone un keystore con una sola chiave e stessa password. Una firma RC è destinata ai collaudi. Per aggiornare in posizione conservare la stessa chiave.
