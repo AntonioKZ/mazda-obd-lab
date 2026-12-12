@@ -1,0 +1,238 @@
+package com.mazdaobdlab
+
+import android.Manifest.permission.*
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.location.*
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.io.OutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+private val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "longitude", "accuracy_m") +
+    Obd.metrics.keys.sorted().map { Obd.command(it) }
+
+// Only numeric values and fixed source tokens are written. No free text in CSV.
+private fun exportTrip(file: File, output: OutputStream, json: Boolean) {
+    if (!json) {
+        file.inputStream().use { it.copyTo(output) }
+        return
+    }
+    val writer = output.bufferedWriter()
+    file.bufferedReader().use { reader ->
+        val keys = requireNotNull(reader.readLine()).split(',')
+        writer.write("[")
+        var first = true
+        reader.forEachLine { row ->
+            val cells = row.split(',')
+            require(cells.size == keys.size)
+            val record = JSONObject()
+            keys.forEachIndexed { index, key ->
+                val cell = cells[index]
+                record.put(key, when {
+                    cell.isEmpty() -> JSONObject.NULL
+                    key == "source" -> cell
+                    key.endsWith("_ms") -> cell.toLong()
+                    else -> cell.toDouble()
+                })
+            }
+            if (!first) writer.write(",\n")
+            first = false
+            writer.write(record.toString())
+        }
+        writer.write("]")
+        writer.flush()
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
+    val context = LocalContext.current
+    val folder = remember { File(context.noBackupFilesDir, "trips") }
+    val lock = remember { Mutex() }
+    val scope = rememberCoroutineScope()
+    var active by remember { mutableStateOf<File?>(null) }
+    var selected by rememberSaveable { mutableStateOf("") }
+    var history by remember { mutableStateOf(emptyList<File>()) }
+    var message by remember { mutableStateOf("") }
+    var gps by remember { mutableStateOf(false) }
+    var fix by remember { mutableStateOf<Location?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf("") }
+    val stats = remember(active) { TripStats() }
+    var summary by remember { mutableStateOf("") }
+    var start by remember { mutableLongStateOf(0L) }
+
+    fun refresh() {
+        scope.launch {
+            history = withContext(Dispatchers.IO) {
+                lock.withLock {
+                    folder.listFiles().orEmpty().filter { it.extension == "csv" }
+                        .sortedByDescending { it.name }
+                }
+            }
+            if (history.none { it.name == selected }) selected = history.firstOrNull()?.name.orEmpty()
+        }
+    }
+    LaunchedEffect(active) { if (active == null) refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { active = null }
+    val permission = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        gps = it[ACCESS_FINE_LOCATION] == true
+        if (!gps) message = "Posizione precisa non concessa. GPS disattivato."
+    }
+    DisposableEffect(active, gps, source) {
+        val manager = context.getSystemService(LocationManager::class.java)
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { fix = location }
+            override fun onProviderDisabled(provider: String) { fix = null }
+            override fun onProviderEnabled(provider: String) {}
+            @Deprecated("Legacy Android")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        if (active != null && gps && source == "OBD") {
+            runCatching {
+                require(context.checkSelfPermission(ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                require(manager != null && manager.isProviderEnabled(LocationManager.GPS_PROVIDER))
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
+            }.onFailure { gps = false; message = "GPS non disponibile" }
+        }
+        onDispose {
+            runCatching { manager?.removeUpdates(listener) }
+            fix = null
+        }
+    }
+
+    LaunchedEffect(source, tick, active) {
+        val file = active ?: return@LaunchedEffect
+        if (source.isEmpty() || !file.name.endsWith("-$source.csv")) {
+            active = null
+            return@LaunchedEffect
+        }
+        if (tick < start) return@LaunchedEffect
+        val point = fix?.takeIf {
+            gps && source == "OBD" && (tick - it.elapsedRealtimeNanos / 1000000) in 0L..5000L
+        }
+        val fields = listOf(System.currentTimeMillis(), tick - start, source, point?.latitude,
+            point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] }
+        try {
+            withContext(Dispatchers.IO) {
+                lock.withLock {
+                    folder.mkdirs()
+                    val header = if (file.length() == 0L) columns.joinToString(",") + "\n" else ""
+                    file.appendText(header + fields.joinToString(",") { it?.toString().orEmpty() } + "\n")
+                }
+            }
+            stats.add(tick, values[13], values[94])
+            val avg = stats.consumption?.let { "%.1f".format(it) } ?: "—"
+            val km = if (values[13] == null) "—" else "%.2f".format(stats.distance)
+            val fuel = if (values[94] == null) "—" else "%.3f".format(stats.litres)
+            summary = "$km km  ·  $fuel L  ·  $avg L/100 km"
+        } catch (e: java.io.IOException) {
+            active = null
+            message = "Scrittura non riuscita. Viaggio interrotto."
+        }
+    }
+
+    @Composable
+    fun exportButton(json: Boolean) {
+        val ext = if (json) "json" else "csv"
+        val launcher = rememberLauncherForActivityResult(
+            CreateDocument(if (json) "application/json" else "text/csv")
+        ) { uri ->
+            val file = File(folder, pending)
+            if (uri != null) scope.launch {
+                message = runCatching {
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                            exportTrip(file, it, json)
+                        }
+                    }
+                    "Esportazione riuscita"
+                }.getOrDefault("Errore di esportazione")
+            }
+        }
+        TextButton(onClick = {
+            pending = selected
+            launcher.launch(selected.removeSuffix(".csv") + "." + ext)
+        }) { Text(ext.uppercase()) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Viaggi", style = MaterialTheme.typography.titleLarge)
+        if (source == "OBD") Row {
+            Switch(checked = gps, onCheckedChange = {
+                if (it) permission.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
+                else gps = false
+            })
+            Text("Salva coordinate GPS", Modifier.padding(12.dp))
+        }
+        Button(enabled = source.isNotEmpty(), onClick = {
+            if (active != null) active = null else {
+                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
+                selected = "$stamp-$source.csv"
+                start = SystemClock.elapsedRealtime()
+                active = File(folder, selected)
+                message = ""
+                summary = ""
+            }
+        }) { Text(if (active != null) "Termina viaggio" else "Registra viaggio") }
+        if (summary.isNotEmpty()) Text("Stime ultima sessione · $summary")
+        if (active != null) {
+            Text("Registrazione in primo piano · $source")
+        } else if (selected.isNotEmpty()) {
+            Box {
+                OutlinedButton(onClick = { menu = true }) { Text(selected) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    history.forEach { file ->
+                        DropdownMenuItem(text = { Text(file.name) }, onClick = {
+                            selected = file.name
+                            menu = false
+                        })
+                    }
+                }
+            }
+            Text("I file esportati possono contenere coordinate GPS.")
+            Row {
+                exportButton(false)
+                exportButton(true)
+                TextButton(onClick = { deleting = true }) { Text("Elimina") }
+            }
+        }
+        if (message.isNotEmpty()) Text(message)
+    }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text("Eliminare $selected?") },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Annulla") } },
+        confirmButton = {
+            TextButton(onClick = {
+                deleting = false
+                val file = File(folder, selected)
+                scope.launch {
+                    message = if (withContext(Dispatchers.IO) { lock.withLock { file.delete() } })
+                        "Viaggio eliminato" else "Eliminazione non riuscita"
+                    refresh()
+                }
+            }) { Text("Elimina") }
+        }
+    )
+}

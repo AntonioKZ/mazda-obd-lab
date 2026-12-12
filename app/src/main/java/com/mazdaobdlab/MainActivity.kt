@@ -1,0 +1,157 @@
+package com.mazdaobdlab
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlinx.coroutines.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFF67E6CE), background = Color(0xFF0B151D)
+            )) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Lab() } }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    @Composable
+    private fun Lab() {
+        var devices by remember { mutableStateOf(emptyList<Pair<String,BluetoothDevice>>()) }
+        var status by remember { mutableStateOf("Offline • veicolo fermo prima di interagire") }
+        var session by remember { mutableStateOf<Job?>(null) }
+        var transport by remember { mutableStateOf<Elm?>(null) }
+        var source by remember { mutableStateOf("") }
+        var values by remember { mutableStateOf(emptyMap<Int,Double>()) }
+        var supported by remember { mutableStateOf(emptySet<Int>()) }
+        var tick by remember { mutableLongStateOf(0L) }
+        var request by remember { mutableStateOf(false) }
+        var dtc by remember { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
+
+        fun stop(message: String) {
+            session?.cancel()
+            transport?.close()
+            transport = null
+            session = null
+            source = ""
+            values = emptyMap()
+            supported = emptySet()
+            tick = 0
+            request = false
+            dtc = ""
+            status = message
+        }
+        LifecycleStartEffect(Unit) {
+            onStopOrDispose { stop("Sessione chiusa") }
+        }
+        fun refresh() {
+            devices = emptyList()
+            status = try {
+                val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+                if (adapter?.isEnabled != true) "Bluetooth spento o assente"
+                else {
+                    devices = adapter.bondedDevices.map { (it.name.orEmpty() + " • " + it.address.takeLast(5)) to it }
+                    if (devices.isEmpty()) "Associa ELM327 nelle impostazioni Android" else "Seleziona ELM327"
+                }
+            } catch (_: SecurityException) { "Permesso Bluetooth revocato" }
+        }
+        val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) refresh() else status = "Accesso Bluetooth negato"
+        }
+        fun start(device: BluetoothDevice?) {
+            stop("Inizializzazione e scansione PID…")
+            devices = emptyList()
+            val elm = device?.let { Elm(it) }
+            transport = elm
+            val query: (String) -> String = elm?.let { it::query } ?: Simulator()::query
+            session = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val ids = withContext(Dispatchers.IO) {
+                        elm?.connect()
+                        Obd.scan(query)
+                    }
+                    check(ids.isNotEmpty()) { "Nessuna bitmap PID valida" }
+                    supported = ids
+                    source = if (elm == null) "SIM" else "OBD"
+                    status = "Scansione • ${ids.size} PID"
+                    val poll = Obd.metrics.keys.intersect(ids)
+                    while (isActive) {
+                        if (request) {
+                            dtc = withContext(Dispatchers.IO) {
+                                mapOf("03" to "Memorizzati", "07" to "Pendenti", "0A" to "Permanenti")
+                                    .entries.joinToString("\n") { (cmd, label) ->
+                                        val codes = Obd.dtcs(cmd, query(cmd))
+                                        label + " • " + (codes?.joinToString()?.ifEmpty { "nessuno" } ?: "risposta non disponibile")
+                                    }
+                            }
+                            request = false
+                        }
+                        values = withContext(Dispatchers.IO) {
+                            poll.mapNotNull { id ->
+                                ensureActive()
+                                val raw = query(Obd.command(id))
+                                Obd.decode(id, raw)?.let { id to it }
+                            }.toMap()
+                        }
+                        tick = SystemClock.elapsedRealtime()
+                        delay(if (elm == null) 1000L else 500L)
+                    }
+                } catch (e: Exception) {
+                    if (isActive) stop(e.message ?: "Connessione interrotta")
+                } finally { elm?.close() }
+            }
+            session?.start()
+        }
+        Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
+            Text("Mazda OBD Lab", style = MaterialTheme.typography.headlineSmall)
+            Text(when (source) {
+                "SIM" -> "SIMULAZIONE • dati sintetici"
+                "OBD" -> "ELM327 • sola lettura"
+                else -> "CX-3   /   1.8 SKYACTIV-D   /   2018"
+            }, color = MaterialTheme.colorScheme.primary)
+            if (session != null) OutlinedButton(onClick = { stop("Disconnesso") }) { Text("Disconnetti") }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(status)
+                if (session == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            if (Elm.hasPermission(this@MainActivity)) refresh()
+                            else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }) { Text("Bluetooth") }
+                        OutlinedButton(onClick = { start(null) }) { Text("Simulatore") }
+                    }
+                    devices.forEach { (name, device) ->
+                        TextButton(onClick = { start(device) }) { Text(name) }
+                    }
+                }
+                Dashboard(values, supported)
+                Trips(values, source, tick)
+                HorizontalDivider()
+                Button(enabled = source.isNotEmpty() && !request, onClick = {
+                    dtc = "Lettura in corso…"
+                    request = true
+                }) { Text("Leggi codici DTC") }
+                if (dtc.isNotEmpty()) Text(dtc)
+                if (supported.isNotEmpty()) Text("PID 01 • " + supported.sorted().joinToString(" ") { "%02X".format(it) })
+            }
+        }
+    }
+}
