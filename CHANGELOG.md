@@ -1,3 +1,8 @@
+## 2.2.2 — benchmark tooling (in progress)
+- Offline JSONL analyzer: per-PID reply classifications and latency; CI passed at dc74fa5.
+- Added observed start-to-start polling rate, with missing timestamps and clock resets reported; regression tests added, new CI pending. Not a validated sample rate or full session duration.
+- Android APK unchanged; physical adapter comparison pending.
+
 ## 2.2.1 — 2026-12-13
 - Italian descriptive catalog for 61 observed Mode 01 PIDs, eight categories, category filter and decoded values/units where existing decoder is available.
 - Unknown PIDs remain visible; RAW-only entries do not imply validated decoding. No changes to polling, commands or stored trips.
