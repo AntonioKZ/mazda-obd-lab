@@ -34,7 +34,7 @@ object Obd {
         require(pid in 0..255)
         return "01" + hex(pid)
     }
-    private val permitted = initCommands.toSet() + listOf("ATI", "ATDP", "ATRV") +
+    private val permitted = initCommands.toSet() + listOf("ATI", "ATDP", "ATRV", "ATCAF1", "ATCFC1") +
         diagnostic.keys + (0..255).map(::command)
 
     fun allowed(command: String) = command in permitted
