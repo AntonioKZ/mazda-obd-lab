@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.os.Bundle
+import java.io.File
+import org.json.JSONObject
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
@@ -44,6 +46,17 @@ class MainActivity : ComponentActivity() {
         var request by remember { mutableStateOf(false) }
         var dtc by remember { mutableStateOf("") }
         val scope = rememberCoroutineScope()
+        var rawFile by remember { mutableStateOf<File?>(null) }
+        var exportMessage by remember { mutableStateOf("") }
+        val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
+            val file = rawFile
+            if (uri != null && file != null) scope.launch {
+                exportMessage = withContext(Dispatchers.IO) { runCatching {
+                    requireNotNull(contentResolver.openOutputStream(uri)).use { out -> file.inputStream().use { it.copyTo(out) } }
+                    "Log esportato"
+                }.getOrDefault("Errore esportazione log") }
+            }
+        }
 
         fun stop(message: String) {
             session?.cancel()
@@ -80,7 +93,18 @@ class MainActivity : ComponentActivity() {
             devices = emptyList()
             val elm = device?.let { Elm(it) }
             transport = elm
-            val query: (String) -> String = elm?.let { it::query } ?: Simulator()::query
+            val underlying: (String) -> String = elm?.let { it::query } ?: Simulator()::query
+            val log = File(noBackupFilesDir, "diagnostic-${System.currentTimeMillis()}-${if (elm == null) "SIM" else "OBD"}.jsonl")
+            rawFile = log
+            val query: (String) -> String = { cmd ->
+                val start = SystemClock.elapsedRealtime()
+                fun record(raw: String?, error: String?) {
+                    if (log.length() < 20_000_000L) log.appendText(JSONObject().put("utc_ms", System.currentTimeMillis()).put("elapsed_ms", start).put("latency_ms", SystemClock.elapsedRealtime()-start).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).toString()+"\n")
+                }
+                val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
+                record(raw, null)
+                raw
+            }
             session = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val ids = withContext(Dispatchers.IO) {
@@ -92,6 +116,8 @@ class MainActivity : ComponentActivity() {
                     source = if (elm == null) "SIM" else "OBD"
                     status = "Scansione • ${ids.size} PID"
                     val poll = Obd.metrics.keys.intersect(ids)
+                    val discovery = ids.minus(poll).sorted()
+                    var discoveryIndex = 0
                     while (isActive) {
                         if (request) {
                             dtc = withContext(Dispatchers.IO) {
@@ -104,6 +130,10 @@ class MainActivity : ComponentActivity() {
                             request = false
                         }
                         values = withContext(Dispatchers.IO) {
+                            if (elm != null && discovery.isNotEmpty()) {
+                                query(Obd.command(discovery[discoveryIndex % discovery.size]))
+                                discoveryIndex = (discoveryIndex + 1) % discovery.size
+                            }
                             poll.mapNotNull { id ->
                                 ensureActive()
                                 val raw = query(Obd.command(id))
@@ -143,6 +173,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Dashboard(values, supported)
+                if (session == null && rawFile?.exists() == true) {
+                    OutlinedButton(onClick = { rawFile?.let { exporter.launch(it.name) } }) { Text("Esporta log diagnostico RAW") }
+                }
+                if (exportMessage.isNotEmpty()) Text(exportMessage)
                 Trips(values, source, tick)
                 HorizontalDivider()
                 Button(enabled = source.isNotEmpty() && !request, onClick = {
