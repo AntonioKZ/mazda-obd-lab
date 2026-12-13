@@ -37,5 +37,16 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(report([100, 50, 1100])["clock_resets"], 1)
         self.assertIsNone(report([100, 50, 1100])["start_interval_rate_hz"])
 
+    def test_per_pid_rate(self):
+        rows = [dict(command=cmd, raw="NO DATA", elapsed_ms=stamp)
+                for cmd, stamp in [("0104", 100), ("010C", 300), ("0104", 600), ("010C", 1300)]]
+        report = analyze(map(json.dumps, rows))
+        self.assertEqual(report["pids"]["0104"]["start_interval_rate_hz"], 2)
+        self.assertEqual(report["pids"]["010C"]["start_interval_rate_hz"], 1)
+        rows[2]["elapsed_ms"] = None
+        self.assertIsNone(analyze(map(json.dumps, rows))["pids"]["0104"]["start_interval_rate_hz"])
+        rows[2]["elapsed_ms"] = 50
+        self.assertIsNone(analyze(map(json.dumps, rows))["pids"]["010C"]["start_interval_rate_hz"])
+
 if __name__ == "__main__":
     unittest.main()
