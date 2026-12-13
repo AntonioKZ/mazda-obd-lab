@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ObdTest {
+    @Test fun automaticCanSetupDoesNotPermitArbitraryCommands() {
+        assertTrue(Obd.allowed("ATCAF1"))
+        assertTrue(Obd.allowed("ATCFC1"))
+        for (cmd in listOf("ATCAF0", "ATCFC0", "ATSH7E0", "ATFCSD300000", "04", "2E123400", "3101")) {
+            assertFalse(cmd, Obd.allowed(cmd))
+        }
+    }
+
+    @Test fun incompleteDpfFrameIsNotDecoded() {
+        assertNull(Obd.decode(0x7A, "009\r0: 41 7A 01 00 24 00\r>"))
+        assertNull(Obd.decode(0x7A, "0: 41 7A 01 00 24 00\r>"))
+    }
+
     @Test fun segmentedDpfMustBeCompleteAndOrdered() {
         val raw = "00B\r0: 41 7C 01 0B B8 00\r1: 00 00 00 00 00\r>"
         assertEquals(260.0, requireNotNull(Obd.decode(0x7C, raw)), 0.001)
