@@ -1,0 +1,9 @@
+# Diagnostic & Maintenance 2.1 — development
+Vehicle: CX-3 1.8 Skyactiv-D 2018. Field scan 2026-12-13: 61 reported PIDs (bitmap support, not validated measurements). Profile: 01 02 04 05 0C 0D 0F 11 1C 1F 21 23 2F 30 31 33 3C 41 42 43 45 46 49 4A 4C 4D 4E 51 5C 5D 5E 61 62 63 65 66 67 68 69 6B 6C 6D 6F 70 71 73 77 78 7A 7F 83 87 8B 8C 8E 92 9D 9E A1 A2 A4.
+Field observations: six scalar metrics working; 7A advertised but no decoded value; 7C and A6 absent. Mode 03/07 no codes returned; 0A unavailable. Do not infer absence of faults.
+
+## Next implementation
+- Capture raw responses for advertised standard Mode 01 PIDs with per-request monotonic and UTC timestamps, status, latency, source and decoder version. No arbitrary commands or writes. Prioritize 70/71/66/69/6D/78/7A. Verify layouts against authoritative specifications before decoding. Distinguish unsupported, missing and malformed.
+- Keep existing trip CSV schema compatible; version expanded schemas and use header from each historical file. Test old and new exports. Record DTC snapshots and event markers separately. Bounded automatic logs, explicit retention and local export; GPS opt-in. Foreground service requires separate lifecycle testing.
+- Maintenance import: session UUID, schema version, vehicle alias, source OBD/SIM, duration, distance from speed integration with gap handling, fuel from rate integration, measured coverage, engine-on duration, idle duration, start/end odometer with provenance and confidence. No automatic odometer update from trip estimates. Proprietary Mazda identifiers require documented read-only validation; no blind scanning. Exclude SIM from maintenance. Preserve RC1 and test upgrade signing compatibility.
+- Status: scalar decoder expansion committed; raw logging, advanced decoders, background recording, maintenance import and physical validation pending. No 2.1 release yet.
