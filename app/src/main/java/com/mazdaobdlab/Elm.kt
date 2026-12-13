@@ -36,19 +36,28 @@ class Elm(private val device: BluetoothDevice) : Closeable {
 
     @SuppressLint("MissingPermission") // Activity checks CONNECT. Revocation propagates to the caller.
     @Synchronized
-    fun connect() {
+    fun connect(onSetup: (String, String) -> Unit = { _, _ -> }) {
         check(!closed && socket == null) { "Sessione Bluetooth non disponibile" }
         try {
             val channel = device.createRfcommSocketToServiceRecord(SPP)
             socket = channel
             if (closed) throw IOException("Connessione annullata")
             timed(15) { channel.connect() }
-            if (exchange("ATZ", 6).isBlank()) throw IOException("ELM327 assente")
+            val reset = exchange("ATZ", 6)
+            onSetup("ATZ", reset)
+            if (reset.isBlank()) throw IOException("ELM327 assente")
             // Try automatic protocol selection before the first OBD request.
             for (cmd in listOf("ATE0", "ATL0", "ATS1", "ATH0", "ATTP0")) {
-                if (exchange(cmd, 4).lineSequence().none { it.trim() == "OK" }) {
+                val reply = exchange(cmd, 4)
+                onSetup(cmd, reply)
+                if (reply.lineSequence().none { it.trim() == "OK" }) {
                     throw IOException("ELM327 non compatibile ($cmd)")
                 }
+            }
+            // Explicitly enable automatic CAN formatting and ISO-TP flow control.
+            // Older clones may reject these commands; record the response and retain compatibility.
+            for (cmd in listOf("ATCAF1", "ATCFC1")) {
+                onSetup(cmd, exchange(cmd, 4))
             }
             ready = true
         } catch (e: Exception) {
