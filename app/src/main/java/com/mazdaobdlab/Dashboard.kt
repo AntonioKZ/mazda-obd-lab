@@ -21,23 +21,24 @@ import java.util.Locale
 private val mint = Color(0xFF67E6CE)
 private val quiet = Color(0xFFB7C7CF)
 private val panel = Color(0xFF17252E)
-private val order = listOf(0x0D, 0x0C, 0x05, 0x5E, 0x7A, 0x7C, 0xA6, 0x04, 0x2F)
-private val standard = order.dropLast(2).toSet()
+private val order = (listOf(0x0D, 0x0C, 0x05, 0x5E, 0x7A, 0x7C, 0xA6, 0x04, 0x2F) + Obd.metrics.keys).distinct()
+private val standard = order.toSet()
 
 @Composable
 fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("dashboard", 0) }
     var selected by remember(prefs) {
-        mutableStateOf(prefs.getStringSet("visible", null)
+        mutableStateOf(prefs.getStringSet("visible_v213", null)
             ?.mapNotNull { it.toIntOrNull() }?.intersect(order.toSet())
             ?.ifEmpty { standard } ?: standard)
     }
     fun save(ids: Set<Int>) {
         selected = ids
-        prefs.edit().putStringSet("visible", ids.map { it.toString() }.toSet()).apply()
+        prefs.edit().putStringSet("visible_v213", ids.map { it.toString() }.toSet()).apply()
     }
     var editing by rememberSaveable { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Strumenti", Modifier.weight(1f).semantics { heading() },
@@ -46,6 +47,8 @@ fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
                 Text(if (editing) "Fine" else "Personalizza")
             }
         }
+        Text("PID decodificabili: ${order.size} • Supportati: ${order.count { it in supported }} • Validi: ${order.count { values[it]?.isFinite() == true }}", style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Mostra solo preferiti" else "Mostra tutti i PID") }
         if (editing) {
             Text("Scegli almeno uno strumento. Le preferenze restano sul telefono.",
                 style = MaterialTheme.typography.bodySmall)
@@ -61,9 +64,9 @@ fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            TextButton(onClick = { save(standard) }) { Text("Ripristina strumenti iniziali") }
+            TextButton(onClick = { save(standard) }) { Text("Seleziona tutti i PID") }
         }
-        val visible = order.filter { it in selected }
+        val visible = if (showAll) order else order.filter { it in selected }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = if (maxWidth >= 304.dp * LocalDensity.current.fontScale) 2 else 1
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -78,11 +81,11 @@ fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
                 }
             }
         }
-        if (0x7A in selected || 0x7C in selected) {
+        if (0x7A in visible || 0x7C in visible) {
             Text("DPF · Pressione e temperatura da PID standard. Da sole non confermano una rigenerazione né il livello di fuliggine.",
                 style = MaterialTheme.typography.bodySmall, color = quiet)
         }
-        if (0xA6 in selected) {
+        if (0xA6 in visible) {
             Text("Odometro · PID 01 A6 da confrontare con il quadro della CX-3. La distanza del viaggio è separata.",
                 style = MaterialTheme.typography.bodySmall, color = quiet)
         }
@@ -102,18 +105,20 @@ private fun Instrument(id: Int, raw: Double?, supported: Set<Int>, modifier: Mod
     Surface(modifier, shape = RoundedCornerShape(18.dp), color = panel, contentColor = Color.White) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(label, color = quiet, style = MaterialTheme.typography.labelLarge)
+            Text("PID %02X".format(id), color = quiet, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.weight(1f))
             if (value != null) {
                 Text(String.format(Locale.ITALY, "%,.${decimals}f", value),
                     fontWeight = FontWeight.Bold, fontSize = if (id == 0xA6) 24.sp else 32.sp,
                     lineHeight = 38.sp)
                 Text(unit, color = accent, style = MaterialTheme.typography.labelLarge)
+                Text("Dato valido", color = mint, style = MaterialTheme.typography.labelSmall)
             } else {
                 Text("—", fontSize = 26.sp, color = quiet)
                 Text(when {
                     supported.isEmpty() -> "In attesa"
                     id !in supported -> "PID non rilevato"
-                    else -> "Dato assente"
+                    else -> "Dato assente / non valido"
                 }, color = quiet, style = MaterialTheme.typography.bodySmall)
             }
             if (id == 0x04 || id == 0x2F) {
