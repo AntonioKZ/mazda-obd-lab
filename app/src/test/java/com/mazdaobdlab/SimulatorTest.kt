@@ -16,7 +16,8 @@ class SimulatorTest {
             sim.query(it)
         }
         assertEquals(listOf("0100", "0120", "0140", "0160", "0180", "01A0"), sent)
-        assertTrue(supported.containsAll(Obd.metrics.keys))
+        assertEquals(setOf(0x04, 0x05, 0x0C, 0x0D, 0x2F, 0x5E, 0x7A, 0x7C, 0xA6), supported)
+        assertTrue(Obd.metrics.keys.containsAll(supported))
         assertFalse(0x0F in supported)
         assertEquals(134567.8, read(0xA6), 0.0001)
     }
