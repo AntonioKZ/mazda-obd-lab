@@ -1,3 +1,8 @@
+## 2.2.1 — 2026-12-13
+- Italian descriptive catalog for 61 observed Mode 01 PIDs, eight categories, category filter and decoded values/units where existing decoder is available.
+- Unknown PIDs remain visible; RAW-only entries do not imply validated decoding. No changes to polling, commands or stored trips.
+- Catalog regression tests added; CI and vehicle validation pending. Detailed per-PID technical definitions remain to be verified.
+
 ## 2.2.0 — 2026-12-13
 - PID Explorer for all advertised Mode 01 PIDs, latest RAW reply, attempt/reply counters and latency.
 - Reply counters indicate matching prefix, not validated payload. Unknown decoders remain unvalidated. No additional polling or ECU writes.
