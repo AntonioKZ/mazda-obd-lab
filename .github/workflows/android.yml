@@ -10,6 +10,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
       - name: Name APK by version and build
         id: naming
