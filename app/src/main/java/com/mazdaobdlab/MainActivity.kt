@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
         var dtc by remember { mutableStateOf("") }
         var observations by remember { mutableStateOf(emptyMap<Int, PidObservation>()) }
         var explorer by remember { mutableStateOf(false) }
+        var category by remember { mutableStateOf(PidCatalog.ALL) }
+        var categoryMenu by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var rawFile by remember { mutableStateOf<File?>(null) }
         var exportMessage by remember { mutableStateOf("") }
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
             request = false
             dtc = ""
             observations = emptyMap()
+            category = PidCatalog.ALL
             status = message
         }
         LifecycleStartEffect(Unit) {
@@ -191,9 +194,23 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(onClick = { explorer = !explorer }) { Text(if (explorer) "Dashboard" else "PID Explorer (${supported.size})") }
                 }
                 if (explorer && supported.isNotEmpty()) {
-                    for (id in supported.sorted()) {
+                    val filtered = PidCatalog.filter(supported, category)
+                    Box {
+                        OutlinedButton(onClick = { categoryMenu = true }) { Text("$category • ${filtered.size}/${supported.size}") }
+                        DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                            PidCatalog.categories(supported).forEach { item ->
+                                DropdownMenuItem(text = { Text(item) }, onClick = { category = item; categoryMenu = false })
+                            }
+                        }
+                    }
+                    for (id in filtered) {
                         val o = observations[id]
-                        Text("PID %02X".format(id) + " • " + (Obd.metrics[id]?.first ?: "RAW"))
+                        val info = PidCatalog.info(id)
+                        Text("PID %02X".format(id) + " • " + info.name)
+                        Text(info.category, style = MaterialTheme.typography.labelSmall)
+                        val metric = Obd.metrics[id]
+                        val value = values[id]
+                        Text(if (metric == null) "RAW • decoder non disponibile" else if (value == null) "Dato assente / non valido" else "${"%.2f".format(value)} ${metric.second}", style = MaterialTheme.typography.bodyMedium)
                         Text(o?.let { "${it.status} • ${it.replies}/${it.attempts} risposte • ${it.latencyMs} ms\n${it.raw}" } ?: "In attesa", style = MaterialTheme.typography.bodySmall)
                         HorizontalDivider()
                     }
