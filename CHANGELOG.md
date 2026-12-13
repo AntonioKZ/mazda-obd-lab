@@ -1,3 +1,8 @@
+## 2.1.3 — 2026-12-13
+- Dashboard shows all 20 decoded PID cards by default, including unsupported and missing values; live valid/supported counts and PID hex identifiers.
+- Optional favorites view; new preference key avoids hiding newly available cards after upgrade.
+- Adapter benchmark and per-PID historical reliability remain pending. CI and physical validation pending.
+
 ## 2.1.2 — 2026-12-13
 - Explicit ATCAF1 / ATCFC1 setup, with adapter replies recorded in RAW logs; unsupported commands remain visible.
 - Display Android versionCode 23.
