@@ -7,6 +7,28 @@ import math
 import re
 import statistics
 
+def classify_numbered(chunks, prefix):
+    """Check declared CAF byte count and sequence, not ISO-TP or PID semantics."""
+    numbered = [(i, s) for i, s in enumerate(chunks) if re.match(r"^[0-9A-F]:", s)]
+    if not numbered:
+        return None
+    start, first = numbered[0]
+    if not first.startswith("0:" + prefix):
+        return None
+    if start == 0 or not re.fullmatch(r"[0-9A-F]{3}", chunks[start-1]):
+        return "suspected_incomplete_numbered" if len(numbered) == 1 else "matching_unvalidated"
+    declared = int(chunks[start-1], 16)
+    payload = ""
+    for expected, (position, chunk) in enumerate(numbered):
+        part = chunk[2:]
+        if position != start + expected or int(chunk[0], 16) != expected or not re.fullmatch(r"(?:[0-9A-F]{2}){1,7}", part):
+            return "numbered_structure_invalid"
+        payload += part
+    if len(payload) // 2 != declared:
+        return "numbered_length_mismatch"
+    return "numbered_length_consistent_unvalidated"
+
+
 def analyze(lines):
     groups = collections.defaultdict(list)
     setup = {}
@@ -42,14 +64,10 @@ def analyze(lines):
         elif raw.strip().upper() == "NO DATA":
             state = "no_data"
         else:
-            chunks = [s.strip().replace(" ", "") for s in raw.upper().splitlines()]
+            chunks = [s.strip().replace(" ", "") for s in raw.upper().split(">", 1)[0].splitlines() if s.strip()]
             prefix = "41" + cmd[2:]
             matching = any(s.removeprefix("SEARCHING...").removeprefix("0:").startswith(prefix) for s in chunks)
-            numbered = [s for s in chunks if re.match(r"^[0-9A-F]:", s)]
-            if matching and len(numbered) == 1:
-                state = "suspected_incomplete_numbered"
-            else:
-                state = "matching_unvalidated" if matching else "unrecognized"
+            state = classify_numbered(chunks, prefix) or ("matching_unvalidated" if matching else "unrecognized")
         latency = row.get("latency_ms")
         if type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0:
             latency = None
@@ -83,7 +101,7 @@ def analyze(lines):
             "polling": {"attempts": attempts, "timestamp_samples": len(elapsed), "clock_resets": clock_resets,
                         "first_to_last_start_seconds": span,
                         "start_interval_rate_hz": (attempts - 1) / span if span else None},
-            "note": "Prefix matching is not payload validation; single numbered chunk is a heuristic, not ISO-TP proof."}
+            "note": "Prefix matching is not payload validation; CAF declared length and sequence checks are structural only, not ISO-TP or PID validation."}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
