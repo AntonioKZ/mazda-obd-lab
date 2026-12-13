@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
             session?.start()
         }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-            Text("Mazda OBD Lab", style = MaterialTheme.typography.headlineSmall)
+            Text("Mazda OBD Lab v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
                 "OBD" -> "ELM327 • sola lettura"
