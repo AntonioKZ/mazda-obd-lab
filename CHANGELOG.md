@@ -1,3 +1,8 @@
+## 2.2.0 — 2026-12-13
+- PID Explorer for all advertised Mode 01 PIDs, latest RAW reply, attempt/reply counters and latency.
+- Reply counters indicate matching prefix, not validated payload. Unknown decoders remain unvalidated. No additional polling or ECU writes.
+- Regression tests added; CI and vehicle validation pending.
+
 ## 2.1.3 — 2026-12-13
 - Dashboard shows all 20 decoded PID cards by default, including unsupported and missing values; live valid/supported counts and PID hex identifiers.
 - Optional favorites view; new preference key avoids hiding newly available cards after upgrade.
