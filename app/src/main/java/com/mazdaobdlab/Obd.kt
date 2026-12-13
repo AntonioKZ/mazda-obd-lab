@@ -31,11 +31,11 @@ object Obd {
     private val pages = 0..224 step 32
     private fun hex(pid: Int) = "%02X".format(Locale.ROOT, pid)
     fun command(pid: Int): String {
-        require(pid in metrics || pid in pages)
+        require(pid in 0..255)
         return "01" + hex(pid)
     }
     private val permitted = initCommands.toSet() + listOf("ATI", "ATDP", "ATRV") +
-        diagnostic.keys + (metrics.keys + pages).map(::command)
+        diagnostic.keys + (0..255).map(::command)
 
     fun allowed(command: String) = command in permitted
 
