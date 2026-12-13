@@ -12,6 +12,7 @@ def analyze(lines):
     setup = {}
     malformed = 0
     elapsed = []
+    per_pid_elapsed = collections.defaultdict(list)
     previous = None
     clock_resets = 0
     for line in lines:
@@ -58,12 +59,17 @@ def analyze(lines):
                 clock_resets += 1
             previous = stamp
             elapsed.append(stamp)
+            per_pid_elapsed[cmd].append(stamp)
         groups[cmd].append((state, latency))
     result = {}
     for cmd, rows in sorted(groups.items()):
         lat = sorted(v for _, v in rows if v is not None)
+        stamps = per_pid_elapsed[cmd]
+        span = (stamps[-1] - stamps[0]) / 1000 if len(stamps) == len(rows) and len(stamps) >= 2 and not clock_resets else None
         result[cmd] = {
             "attempts": len(rows),
+            "timestamp_samples": len(stamps),
+            "start_interval_rate_hz": (len(rows) - 1) / span if span is not None and span > 0 else None,
             "states": dict(collections.Counter(s for s, _ in rows)),
             "latency_samples": len(lat),
             "median_ms": statistics.median(lat) if lat else None,
