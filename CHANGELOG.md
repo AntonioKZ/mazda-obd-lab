@@ -1,4 +1,5 @@
 ## 2.2.2 — benchmark tooling (in progress)
+- CI passed at e2dda58 (build 42). Added per-PID start interval rates, not validated sample rates; missing timestamps or clock resets suppress affected estimates. New regression tests pending CI.
 - Offline JSONL analyzer: per-PID reply classifications and latency; CI passed at dc74fa5.
 - Added observed start-to-start polling rate, with missing timestamps and clock resets reported; regression tests added, new CI pending. Not a validated sample rate or full session duration.
 - Android APK unchanged; physical adapter comparison pending.
