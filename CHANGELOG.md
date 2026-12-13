@@ -1,3 +1,8 @@
+## 2.1.2 — 2026-12-13
+- Explicit ATCAF1 / ATCFC1 setup, with adapter replies recorded in RAW logs; unsupported commands remain visible.
+- Display Android versionCode 23.
+- CI and physical multiframe validation pending; no claim of repaired vehicle communication.
+
 # Changelog
 ## 2.0 RC1
 - Migrazione a Kotlin e Compose. Scansione automatica, dashboard configurabile, DTC e letture sperimentali DPF.
