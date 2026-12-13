@@ -28,5 +28,14 @@ class BenchmarkTest(unittest.TestCase):
         self.assertIsNone(p["median_ms"])
         self.assertEqual(p["states"], {"matching_unvalidated": 1})
 
+    def test_polling_rate_and_clock_reset(self):
+        def report(stamps):
+            return analyze(json.dumps(dict(command="0104", raw="41 04 00", elapsed_ms=s)) for s in stamps)["polling"]
+        self.assertEqual(report([100, 600, 1100])["start_interval_rate_hz"], 2)
+        self.assertIsNone(report([100, None, 1100])["start_interval_rate_hz"])
+        self.assertIsNone(report([100, 100])["start_interval_rate_hz"])
+        self.assertEqual(report([100, 50, 1100])["clock_resets"], 1)
+        self.assertIsNone(report([100, 50, 1100])["start_interval_rate_hz"])
+
 if __name__ == "__main__":
     unittest.main()
