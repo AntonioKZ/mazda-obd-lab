@@ -11,6 +11,9 @@ def analyze(lines):
     groups = collections.defaultdict(list)
     setup = {}
     malformed = 0
+    elapsed = []
+    previous = None
+    clock_resets = 0
     for line in lines:
         try:
             row = json.loads(line)
@@ -49,6 +52,12 @@ def analyze(lines):
         latency = row.get("latency_ms")
         if type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0:
             latency = None
+        stamp = row.get("elapsed_ms")
+        if type(stamp) in (int, float) and math.isfinite(stamp) and stamp >= 0:
+            if previous is not None and stamp < previous:
+                clock_resets += 1
+            previous = stamp
+            elapsed.append(stamp)
         groups[cmd].append((state, latency))
     result = {}
     for cmd, rows in sorted(groups.items()):
@@ -60,7 +69,14 @@ def analyze(lines):
             "median_ms": statistics.median(lat) if lat else None,
             "p95_ms": lat[math.ceil(.95 * len(lat))-1] if lat else None,
         }
+    attempts = sum(p["attempts"] for p in result.values())
+    span = (elapsed[-1] - elapsed[0]) / 1000 if len(elapsed) == attempts and attempts >= 2 and not clock_resets else None
+    if span is not None and span <= 0:
+        span = None
     return {"setup": setup, "malformed_lines": malformed, "pids": result,
+            "polling": {"attempts": attempts, "timestamp_samples": len(elapsed), "clock_resets": clock_resets,
+                        "first_to_last_start_seconds": span,
+                        "start_interval_rate_hz": (attempts - 1) / span if span else None},
             "note": "Prefix matching is not payload validation; single numbered chunk is a heuristic, not ISO-TP proof."}
 
 def main():
