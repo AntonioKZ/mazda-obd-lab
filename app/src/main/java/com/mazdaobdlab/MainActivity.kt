@@ -109,7 +109,8 @@ class MainActivity : ComponentActivity() {
                 try {
                     val ids = withContext(Dispatchers.IO) {
                         elm?.connect()
-                        Obd.scan(query)
+                        if (elm != null) { query("ATI"); query("ATRV") }
+                        Obd.scan(query).also { if (elm != null) query("ATDP") }
                     }
                     check(ids.isNotEmpty()) { "Nessuna bitmap PID valida" }
                     supported = ids
@@ -136,7 +137,9 @@ class MainActivity : ComponentActivity() {
                             }
                             poll.mapNotNull { id ->
                                 ensureActive()
-                                val raw = query(Obd.command(id))
+                                val cmd = Obd.command(id)
+                                val first = query(cmd)
+                                val raw = if (first.trim().equals("NO DATA", ignoreCase = true)) query(cmd) else first
                                 Obd.decode(id, raw)?.let { id to it }
                             }.toMap()
                         }
