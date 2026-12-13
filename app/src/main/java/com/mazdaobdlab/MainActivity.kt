@@ -108,7 +108,9 @@ class MainActivity : ComponentActivity() {
             session = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val ids = withContext(Dispatchers.IO) {
-                        elm?.connect()
+                        elm?.connect { cmd, reply ->
+                            log.appendText(JSONObject().put("utc_ms", System.currentTimeMillis()).put("elapsed_ms", SystemClock.elapsedRealtime()).put("command", cmd).put("raw", reply).put("phase", "setup").toString()+"\n")
+                        }
                         if (elm != null) { query("ATI"); query("ATRV") }
                         Obd.scan(query).also { if (elm != null) query("ATDP") }
                     }
@@ -154,6 +156,7 @@ class MainActivity : ComponentActivity() {
         }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
             Text("Mazda OBD Lab v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
+            Text("VersionCode ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
                 "OBD" -> "ELM327 • sola lettura"
