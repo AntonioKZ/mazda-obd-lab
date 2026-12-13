@@ -18,7 +18,7 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(list(r["pids"]), ["017A"])
         p = r["pids"]["017A"]
         self.assertEqual(p["attempts"], 4)
-        self.assertEqual(p["states"], dict(suspected_incomplete_numbered=1, no_data=1, transport_error=1, matching_unvalidated=1))
+        self.assertEqual(p["states"], dict(suspected_incomplete_numbered=1, no_data=1, transport_error=1, numbered_length_consistent_unvalidated=1))
         self.assertEqual(p["median_ms"], 40)
         self.assertEqual(p["p95_ms"], 100)
         self.assertEqual(p["latency_samples"], 3)
@@ -47,6 +47,14 @@ class BenchmarkTest(unittest.TestCase):
         self.assertIsNone(analyze(map(json.dumps, rows))["pids"]["0104"]["start_interval_rate_hz"])
         rows[2]["elapsed_ms"] = 50
         self.assertIsNone(analyze(map(json.dumps, rows))["pids"]["010C"]["start_interval_rate_hz"])
+
+    def test_numbered_declared_length(self):
+        def state(raw):
+            return analyze([json.dumps(dict(command="017A", raw=raw))])["pids"]["017A"]["states"]
+        self.assertEqual(state("009\\r0: 41 7A 01 FF E3 00\\r1: 00 00 00>"), {"numbered_length_consistent_unvalidated": 1})
+        self.assertEqual(state("009\\r0: 41 7A 01 FF E3 00"), {"numbered_length_mismatch": 1})
+        self.assertEqual(state("009\\r0: 41 7A 01 FF E3 00\\r2: 00 00 00"), {"numbered_structure_invalid": 1})
+        self.assertEqual(state("009\\r0: 41 7A 01 FF E3 00\\r1: 00 ZZ 00"), {"numbered_structure_invalid": 1})
 
 if __name__ == "__main__":
     unittest.main()
