@@ -6,9 +6,9 @@ plugins {
 android {
  namespace 'com.mazdaobdlab'
  compileSdk 35
- buildFeatures { compose true }
+ buildFeatures { compose true; buildConfig true }
  kotlinOptions { jvmTarget = '17' }
- defaultConfig { applicationId 'com.mazdaobdlab'; minSdk 26; targetSdk 35; versionCode 20; versionName '2.0-rc1' }
+ defaultConfig { applicationId 'com.mazdaobdlab'; minSdk 26; targetSdk 35; versionCode 21; versionName '2.1.0' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
