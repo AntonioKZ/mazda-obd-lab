@@ -1,0 +1,32 @@
+import json
+import unittest
+from benchmark_raw import analyze
+
+class BenchmarkTest(unittest.TestCase):
+    def test_classification(self):
+        rows = [
+            dict(command="ATCFC1", raw="?", phase="setup"),
+            dict(command="0100", raw="41 00 FF FF FF FF"),
+            dict(command="017A", raw="0: 41 7A 01 FF E3 00", latency_ms=20),
+            dict(command="017A", raw="NO DATA", latency_ms=40),
+            dict(command="017A", raw=None, error="closed"),
+            dict(command="017A", raw="009\r0: 41 7A 01 FF E3 00\r1: 00 00 00", latency_ms=100),
+        ]
+        r = analyze([json.dumps(x) for x in rows] + ["broken"])
+        self.assertEqual(r["setup"]["ATCFC1"], "?")
+        self.assertEqual(r["malformed_lines"], 1)
+        self.assertEqual(list(r["pids"]), ["017A"])
+        p = r["pids"]["017A"]
+        self.assertEqual(p["attempts"], 4)
+        self.assertEqual(p["states"], dict(suspected_incomplete_numbered=1, no_data=1, transport_error=1, matching_unvalidated=1))
+        self.assertEqual(p["median_ms"], 40)
+        self.assertEqual(p["p95_ms"], 100)
+        self.assertEqual(p["latency_samples"], 3)
+
+    def test_missing_latency(self):
+        p = analyze(['{"command":"0104","raw":"41 04 00"}'])["pids"]["0104"]
+        self.assertIsNone(p["median_ms"])
+        self.assertEqual(p["states"], {"matching_unvalidated": 1})
+
+if __name__ == "__main__":
+    unittest.main()
