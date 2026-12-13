@@ -31,3 +31,9 @@ assembleRelease, lintVitalRelease e testReleaseUnitTest riusciti. Gli stessi 16 
 - File Mazda-OBD-Lab-2.0-rc1.apk
 - SHA-256 `fd949463677b5bced36a6c22db5393e49d3cf17b49127e5b290f5ca45026cb81`
 - Certificato SHA-256 `10445b2338694b70f041077d6b4b40e1d8b9f3020029e09c8597dea3336c318b`
+
+## 2.2.1 — CI e protocollo comparativo adattatori (2.2.2)
+- Build 35, commit 84ed229: testDebugUnitTest e assembleDebug completati con successo il 13 dicembre 2026. [Run](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/49142027176). Collaudo fisico 2.2.1 ancora aperto.
+- Usare lo stesso APK per entrambi gli adattatori, una sola sessione alla volta, veicolo fermo in luogo ventilato, condizioni termiche comparabili, senza accelerazioni o rigenerazioni forzate. Registrare modello/firmware, protocollo, risposte ATCAF1/ATCFC1 e durata effettiva. Esportare RAW JSONL e CSV prima di cambiare adattatore. Ripetere almeno due sessioni da 120 secondi per adattatore.
+- Per PID: contare tentativi, NO DATA, errori di trasporto, risposte con prefisso corrispondente e payload validati separatamente. Non equiparare prefisso a frame completo. Per decoder assenti riportare validità sconosciuta. Confrontare mediana e p95 latenza, frequenza campioni validi, frame numerati incompleti, PID rilevati e decodificati. Separare setup, bitmap e DTC dalle interrogazioni periodiche.
+- Verificare in particolare 7A, 69, 70, 71, 78 e 6D; nessuna nuova interrogazione richiesta. Non attribuire automaticamente i frame incompleti al solo adattatore. Nessun risultato vLinker disponibile fino alla prova fisica.
