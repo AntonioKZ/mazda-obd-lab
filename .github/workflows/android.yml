@@ -11,7 +11,15 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Name APK by version and build
+        id: naming
+        run: |
+          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          test -n "$VERSION"
+          NAME="Mazda-OBD-Lab-v${VERSION}-${GITHUB_SHA:0:7}-b${GITHUB_RUN_NUMBER}"
+          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/$NAME.apk"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: mazda-obd-lab-debug
+          name: ${{ steps.naming.outputs.name }}
           path: app/build/outputs/apk/debug/*.apk
