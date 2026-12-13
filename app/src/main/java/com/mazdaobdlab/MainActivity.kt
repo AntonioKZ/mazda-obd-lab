@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
         var tick by remember { mutableLongStateOf(0L) }
         var request by remember { mutableStateOf(false) }
         var dtc by remember { mutableStateOf("") }
+        var observations by remember { mutableStateOf(emptyMap<Int, PidObservation>()) }
+        var explorer by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var rawFile by remember { mutableStateOf<File?>(null) }
         var exportMessage by remember { mutableStateOf("") }
@@ -69,6 +71,7 @@ class MainActivity : ComponentActivity() {
             tick = 0
             request = false
             dtc = ""
+            observations = emptyMap()
             status = message
         }
         LifecycleStartEffect(Unit) {
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
             val underlying: (String) -> String = elm?.let { it::query } ?: Simulator()::query
             val log = File(noBackupFilesDir, "diagnostic-${System.currentTimeMillis()}-${if (elm == null) "SIM" else "OBD"}.jsonl")
             rawFile = log
+            val stats = mutableMapOf<Int, PidObservation>()
             val query: (String) -> String = { cmd ->
                 val start = SystemClock.elapsedRealtime()
                 fun record(raw: String?, error: String?) {
@@ -103,6 +107,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
                 record(raw, null)
+                if (cmd.startsWith("01") && cmd.length == 4) {
+                    val id = cmd.drop(2).toInt(16)
+                    stats[id] = (stats[id] ?: PidObservation()).add(id, raw, SystemClock.elapsedRealtime()-start)
+                }
                 raw
             }
             session = scope.launch(start = CoroutineStart.LAZY) {
@@ -145,6 +153,7 @@ class MainActivity : ComponentActivity() {
                                 Obd.decode(id, raw)?.let { id to it }
                             }.toMap()
                         }
+                        observations = withContext(Dispatchers.IO) { stats.toMap() }
                         tick = SystemClock.elapsedRealtime()
                         delay(if (elm == null) 1000L else 500L)
                     }
@@ -178,7 +187,17 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { start(device) }) { Text(name) }
                     }
                 }
-                Dashboard(values, supported)
+                if (supported.isNotEmpty()) {
+                    OutlinedButton(onClick = { explorer = !explorer }) { Text(if (explorer) "Dashboard" else "PID Explorer (${supported.size})") }
+                }
+                if (explorer && supported.isNotEmpty()) {
+                    for (id in supported.sorted()) {
+                        val o = observations[id]
+                        Text("PID %02X".format(id) + " • " + (Obd.metrics[id]?.first ?: "RAW"))
+                        Text(o?.let { "${it.status} • ${it.replies}/${it.attempts} risposte • ${it.latencyMs} ms\n${it.raw}" } ?: "In attesa", style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider()
+                    }
+                } else Dashboard(values, supported)
                 if (session == null && rawFile?.exists() == true) {
                     OutlinedButton(onClick = { rawFile?.let { exporter.launch(it.name) } }) { Text("Esporta log diagnostico RAW") }
                 }
