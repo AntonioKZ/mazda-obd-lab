@@ -1,4 +1,5 @@
 ## 2.2.2 — benchmark tooling (in progress)
+- Builds 46–48 failed; corrected escaped carriage-return fixtures in CAF regression tests. CI revalidation pending; Android unchanged.
 - CI passed build 45. Offline CAF numbered replies now distinguish declared byte-count mismatch, invalid sequence/hex and structurally consistent length; no ISO-TP or semantic validation claimed. Regression tests added, CI pending.
 - CI passed at e2dda58 (build 42). Added per-PID start interval rates, not validated sample rates; missing timestamps or clock resets suppress affected estimates. New regression tests pending CI.
 - Offline JSONL analyzer: per-PID reply classifications and latency; CI passed at dc74fa5.
