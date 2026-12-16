@@ -1,5 +1,5 @@
 ## 2.2.2 — benchmark tooling (in progress)
-- Builds 46–48 failed; corrected escaped carriage-return fixtures in CAF regression tests. CI revalidation pending; Android unchanged.
+- Builds 46–48 failed; corrected escaped carriage-return fixtures in CAF regression tests. CI revalidation passed in [build 50](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/49177334793) at a1e32c91; Android remains 2.2.1 (26). Physical comparison and Android benchmark integration pending.
 - CI passed build 45. Offline CAF numbered replies now distinguish declared byte-count mismatch, invalid sequence/hex and structurally consistent length; no ISO-TP or semantic validation claimed. Regression tests added, CI pending.
 - CI passed at e2dda58 (build 42). Added per-PID start interval rates, not validated sample rates; missing timestamps or clock resets suppress affected estimates. New regression tests pending CI.
 - Offline JSONL analyzer: per-PID reply classifications and latency; CI passed at dc74fa5.
