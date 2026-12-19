@@ -1,3 +1,6 @@
+## 2.2.2 — Android benchmark candidate (2026-12-19)
+- Passive Mode 01 attempt counters, NO DATA, selected transport errors and mean end-to-end latency; SIM/OBD distinguished. No extra commands. Counters are not validated sample rates or ECU latency. JVM tests added; CI and physical comparison pending.
+
 ## 2.2.2 — benchmark tooling (in progress)
 - Builds 46–48 failed; corrected escaped carriage-return fixtures in CAF regression tests. CI revalidation passed in [build 50](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/49177334793) at a1e32c91; Android remains 2.2.1 (26). Physical comparison and Android benchmark integration pending.
 - CI passed build 45. Offline CAF numbered replies now distinguish declared byte-count mismatch, invalid sequence/hex and structurally consistent length; no ISO-TP or semantic validation claimed. Regression tests added, CI pending.
