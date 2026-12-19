@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
         var request by remember { mutableStateOf(false) }
         var dtc by remember { mutableStateOf("") }
         var observations by remember { mutableStateOf(emptyMap<Int, PidObservation>()) }
+        var benchmark by remember { mutableStateOf(BenchmarkSummary()) }
+        var benchmarkSource by remember { mutableStateOf("") }
         var explorer by remember { mutableStateOf(false) }
         var category by remember { mutableStateOf(PidCatalog.ALL) }
         var categoryMenu by remember { mutableStateOf(false) }
@@ -103,9 +105,14 @@ class MainActivity : ComponentActivity() {
             val log = File(noBackupFilesDir, "diagnostic-${System.currentTimeMillis()}-${if (elm == null) "SIM" else "OBD"}.jsonl")
             rawFile = log
             val stats = mutableMapOf<Int, PidObservation>()
+            var measured = BenchmarkSummary()
+            benchmark = measured
+            benchmarkSource = if (elm == null) "SIM" else "OBD"
             val query: (String) -> String = { cmd ->
                 val start = SystemClock.elapsedRealtime()
                 fun record(raw: String?, error: String?) {
+                    val latency = SystemClock.elapsedRealtime() - start
+                    if (cmd.startsWith("01") && cmd.length == 4) measured = measured.add(latency, raw, error)
                     if (log.length() < 20_000_000L) log.appendText(JSONObject().put("utc_ms", System.currentTimeMillis()).put("elapsed_ms", start).put("latency_ms", SystemClock.elapsedRealtime()-start).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).toString()+"\n")
                 }
                 val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
@@ -157,6 +164,7 @@ class MainActivity : ComponentActivity() {
                             }.toMap()
                         }
                         observations = withContext(Dispatchers.IO) { stats.toMap() }
+                        benchmark = measured
                         tick = SystemClock.elapsedRealtime()
                         delay(if (elm == null) 1000L else 500L)
                     }
@@ -178,6 +186,11 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(status)
+                if (benchmarkSource.isNotEmpty()) {
+                    Text("Benchmark $benchmarkSource • richieste Mode 01")
+                    Text("Tentativi: ${benchmark.attempts} • NO DATA: ${benchmark.noData} • errori: ${benchmark.errors}")
+                    Text("Latenza complessiva media: ${benchmark.meanMs?.let { "%.1f".format(it) } ?: "—"} ms • non latenza ECU")
+                }
                 if (session == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
