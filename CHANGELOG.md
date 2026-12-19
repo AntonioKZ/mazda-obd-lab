@@ -1,3 +1,6 @@
+## 2.2.2.1 — benchmark error recognition (2026-12-19)
+- Recognize BUS BUSY, DATA ERROR and annotated DATA/RX ERROR lines; count at most one error per attempt. NO DATA remains independent. No new ECU traffic. Regression tests added; CI and physical validation pending.
+
 ## 2.2.2 — Android benchmark candidate (2026-12-19)
 - Passive Mode 01 attempt counters, NO DATA, selected transport errors and mean end-to-end latency; SIM/OBD distinguished. No extra commands. Counters are not validated sample rates or ECU latency. JVM tests added; CI and physical comparison pending.
 
