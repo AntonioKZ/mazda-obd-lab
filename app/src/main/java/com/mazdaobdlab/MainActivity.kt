@@ -1,5 +1,7 @@
 package com.mazdaobdlab
 
+import com.antonio.skydcockpit.BuildConfig
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -8,6 +10,7 @@ import android.os.Bundle
 import java.io.File
 import org.json.JSONObject
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +46,8 @@ class MainActivity : ComponentActivity() {
         var transport by remember { mutableStateOf<Elm?>(null) }
         var source by remember { mutableStateOf("") }
         var values by remember { mutableStateOf(emptyMap<Int,Double>()) }
+        var timedValues by remember { mutableStateOf(emptyMap<Int,TimedValue>()) }
+        var adapterVoltage by remember { mutableStateOf<Double?>(null) }
         var supported by remember { mutableStateOf(emptySet<Int>()) }
         var signals by remember { mutableStateOf(emptyMap<String, Double>()) }
         var detail by remember { mutableStateOf(emptyMap<Int, String>()) }
@@ -91,6 +96,8 @@ class MainActivity : ComponentActivity() {
             session = null
             source = ""
             values = emptyMap()
+            timedValues = emptyMap()
+            adapterVoltage = null
             supported = emptySet()
             signals = emptyMap()
             detail = emptyMap()
@@ -104,6 +111,11 @@ class MainActivity : ComponentActivity() {
         }
         LifecycleStartEffect(Unit) {
             onStopOrDispose { stop("Sessione chiusa") }
+        }
+        DisposableEffect(session, tab) {
+            if (session != null && tab == 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         fun refresh() {
             devices = emptyList()
@@ -155,13 +167,16 @@ class MainActivity : ComponentActivity() {
             }
             session = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val ids = withContext(Dispatchers.IO) {
+                    val (ids, voltage) = withContext(Dispatchers.IO) {
                         elm?.connect { cmd, reply ->
                             log.appendText(rawRow().put("elapsed_ms", SystemClock.elapsedRealtime()).put("command", cmd).put("raw", reply).put("phase", "setup").toString()+"\n")
                         }
-                        if (elm != null) { query("ATI"); query("ATRV") }
-                        Obd.scan(query).also { if (elm != null) query("ATDP") }
+                        if (elm != null) query("ATI")
+                        val voltage = parseAdapterVoltage(query("ATRV"))
+                        val found = Obd.scan(query).also { if (elm != null) query("ATDP") }
+                        found to voltage
                     }
+                    adapterVoltage = voltage
                     check(ids.isNotEmpty()) { "Nessuna bitmap PID valida" }
                     supported = ids
                     source = if (elm == null) "SIM" else "OBD"
@@ -181,23 +196,33 @@ class MainActivity : ComponentActivity() {
                         }
                         val batch = withContext(Dispatchers.IO) {
                             val basic = mutableMapOf<Int, Double>()
+                            val timed = timedValues.toMutableMap()
                             val advanced = mutableMapOf<String, Double>()
                             val details = mutableMapOf<Int, String>()
                             for (id in plan.cycle(cycle++)) {
                                 ensureActive()
                                 val raw = query(Obd.command(id))
-                                if (id in Obd.metrics) Obd.decode(id, raw)?.let { basic[id] = it }
+                                if (id in Obd.metrics) {
+                                    val decoded = Obd.decode(id, raw)
+                                    decoded?.let { basic[id] = it }
+                                    timed[id] = TimedValue.merge(timed[id], decoded, raw, SystemClock.elapsedRealtime())
+                                }
                                 if (id in Powertrain.groups) {
                                     val reading = Powertrain.read(id, raw)
                                     advanced.putAll(reading.values)
                                     details[id] = reading.detail
                                 }
                             }
-                            Triple(basic, advanced, details)
+                            listOf<Any>(basic, timed.toMap(), advanced, details)
                         }
-                        values = batch.first
-                        signals = batch.second
-                        detail = batch.third
+                        @Suppress("UNCHECKED_CAST")
+                        values = batch[0] as Map<Int, Double>
+                        @Suppress("UNCHECKED_CAST")
+                        timedValues = batch[1] as Map<Int, TimedValue>
+                        @Suppress("UNCHECKED_CAST")
+                        signals = batch[2] as Map<String, Double>
+                        @Suppress("UNCHECKED_CAST")
+                        detail = batch[3] as Map<Int, String>
                         observations = stats.toMap()
                         benchmark = measured
                         val now = SystemClock.elapsedRealtime()
@@ -212,7 +237,7 @@ class MainActivity : ComponentActivity() {
             session?.start()
         }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-            Text("Mazda OBD Lab v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
+            Text("Sky-D Cockpit v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
             Text("Build ${BuildConfig.BUILD_NUMBER} · ${BuildConfig.COMMIT} · codice ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
@@ -261,7 +286,7 @@ class MainActivity : ComponentActivity() {
                     if (session == null) WorkshopPanel()
                     else Text("Termina il viaggio e disconnetti Live per accedere alle letture ECU.")
                 }
-                if (tab == 0 && supported.isNotEmpty()) Dashboard(values, supported, focus)
+                if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
                 if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
                 Trips(values, signals, source, tick, sessionStamp, focus, tab == 2)

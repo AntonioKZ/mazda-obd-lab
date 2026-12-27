@@ -1,5 +1,7 @@
 package com.mazdaobdlab
 
+import com.antonio.skydcockpit.BuildConfig
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice

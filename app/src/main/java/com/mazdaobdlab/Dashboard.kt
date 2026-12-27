@@ -1,7 +1,10 @@
 package com.mazdaobdlab
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,116 +20,170 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val mint = Color(0xFF67E6CE)
 private val quiet = Color(0xFFB7C7CF)
 private val panel = Color(0xFF17252E)
-private val order = (listOf(0x0D, 0x0C, 0x05, 0x5E, 0x7A, 0x7C, 0xA6, 0x04, 0x2F) + Obd.metrics.keys).distinct()
-private val standard = order.toSet()
+private val primaryPanel = Color(0xFF1D3442)
+private val order = (listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x2F, 0x7A, 0x7C, 0xA6) + Obd.metrics.keys).distinct()
+private val presets = linkedMapOf(
+    "Guida" to listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x2F),
+    "Motore" to listOf(0x0C, 0x04, 0x49, 0x61, 0x62, 0x63, 0x23, 0x11, 0x0F, 0x5C),
+    "Diesel/DPF" to listOf(0x7A, 0x7C, 0x05, 0x5C, 0x23, 0x04, 0x62, 0x5E, 0x2F, 0xA6)
+)
 
 @Composable
-fun Dashboard(values: Map<Int, Double>, supported: Set<Int>, focus: Boolean = false) {
+fun Dashboard(
+    timedValues: Map<Int, TimedValue>,
+    supported: Set<Int>,
+    focus: Boolean = false,
+    source: String = "",
+    periodMs: Long = 0L,
+    benchmark: BenchmarkSummary = BenchmarkSummary(),
+    adapterVoltage: Double? = null
+) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("dashboard", 0) }
+    val prefs = remember(context) { context.getSharedPreferences("sky_d_cockpit_dashboard", 0) }
     var selected by remember(prefs) {
-        mutableStateOf(prefs.getStringSet("visible_v213", null)
+        mutableStateOf(prefs.getStringSet("favorites_v100", null)
             ?.mapNotNull { it.toIntOrNull() }?.intersect(order.toSet())
-            ?.ifEmpty { standard } ?: standard)
+            ?.ifEmpty { presets.getValue("Guida").toSet() }
+            ?: presets.getValue("Guida").toSet())
     }
     fun save(ids: Set<Int>) {
         selected = ids
-        prefs.edit().putStringSet("visible_v213", ids.map { it.toString() }.toSet()).apply()
+        prefs.edit().putStringSet("favorites_v100", ids.map { it.toString() }.toSet()).apply()
     }
     var editing by rememberSaveable { mutableStateOf(false) }
-    var showAll by rememberSaveable { mutableStateOf(true) }
+    var view by rememberSaveable { mutableStateOf("Guida") }
+    var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = SystemClock.elapsedRealtime()
+            delay(500L)
+        }
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ConnectionBar(source, periodMs, benchmark, adapterVoltage)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Strumenti", Modifier.weight(1f).semantics { heading() },
+            Text("Cockpit", Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { editing = !editing }) {
-                Text(if (editing) "Fine" else "Personalizza")
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Fine" else "Preferiti") }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (presets.keys + listOf("Preferiti", "Tutti")).forEach { name ->
+                FilterChip(selected = view == name, onClick = { view = name }, label = { Text(name) })
             }
         }
-        Text("PID decodificabili: ${order.size} • Supportati: ${order.count { it in supported }} • Validi: ${order.count { values[it]?.isFinite() == true }}", style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Mostra solo preferiti" else "Mostra tutti i PID") }
+        Text("PID supportati: ${order.count { it in supported }}/${order.size} · con ultimo valore: ${order.count { timedValues[it]?.value?.isFinite() == true }}",
+            style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (editing) {
-            Text("Scegli almeno uno strumento. Le preferenze restano sul telefono.",
-                style = MaterialTheme.typography.bodySmall)
+            Text("Scegli i preferiti. Restano salvati solo in Sky-D Cockpit.", style = MaterialTheme.typography.bodySmall)
             for (id in order) {
                 val checked = id in selected
-                FilterChip(
-                    selected = checked,
-                    enabled = !checked || selected.size > 1,
+                FilterChip(selected = checked, enabled = !checked || selected.size > 1,
                     onClick = { save(if (checked) selected - id else selected + id) },
-                    label = {
-                        Text((if (checked) "✓  " else "+  ") + Obd.metrics.getValue(id).first)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            TextButton(onClick = { save(standard) }) { Text("Seleziona tutti i PID") }
-        }
-        val visible = if (showAll) order else order.filter { it in selected }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth >= 304.dp * LocalDensity.current.fontScale) 2 else 1
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (pair in visible.chunked(columns)) {
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for (id in pair) {
-                            Instrument(id, values[id], supported, focus,
-                                Modifier.weight(1f).fillMaxHeight())
-                        }
-                    }
-                }
+                    label = { Text((if (checked) "✓  " else "+  ") + displayLabel(id)) },
+                    modifier = Modifier.fillMaxWidth())
             }
         }
-        if (0x7A in visible || 0x7C in visible) {
-            Text("DPF · Pressione e temperatura da PID standard. Da sole non confermano una rigenerazione né il livello di fuliggine.",
-                style = MaterialTheme.typography.bodySmall, color = quiet)
+        val visible = when (view) {
+            "Preferiti" -> order.filter { it in selected }
+            "Tutti" -> order
+            else -> presets.getValue(view)
         }
-        if (0xA6 in visible) {
-            Text("Odometro · PID 01 A6 da confrontare con il quadro della CX-3. La distanza del viaggio è separata.",
-                style = MaterialTheme.typography.bodySmall, color = quiet)
+        if (visible.isNotEmpty()) {
+            Text("Strumenti principali", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            InstrumentGrid(visible.take(4), timedValues, supported, focus, nowMs, true)
+        }
+        if (visible.size > 4) {
+            Text("Altri strumenti", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            InstrumentGrid(visible.drop(4), timedValues, supported, focus, nowMs, false)
+        }
+        if (0x7A in visible || 0x7C in visible) Text("DPF · Pressione e temperatura da PID standard. Da sole non confermano una rigenerazione né il livello di fuliggine.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        if (0xA6 in visible) Text("Odometro · PID 01 A6 da confrontare con il quadro. La distanza del viaggio è separata.", style = MaterialTheme.typography.bodySmall, color = quiet)
+    }
+}
+
+@Composable
+private fun ConnectionBar(source: String, periodMs: Long, benchmark: BenchmarkSummary, adapterVoltage: Double?) {
+    val hz = if (periodMs > 0) 1000.0 / periodMs else null
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = primaryPanel) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(listOfNotNull(source.ifEmpty { "Live" },
+                if (periodMs > 0) "ciclo $periodMs ms" else null,
+                hz?.let { String.format(Locale.ITALY, "%.2f Hz", it) },
+                adapterVoltage?.let { String.format(Locale.ITALY, "adattatore %.1f V", it) }).joinToString(" · "),
+                color = mint, fontWeight = FontWeight.Bold)
+            Text("Richieste ${benchmark.attempts} · NO DATA ${benchmark.noData} · errori ${benchmark.errors}" +
+                (benchmark.meanMs?.let { String.format(Locale.ITALY, " · media %.0f ms", it) } ?: ""),
+                color = quiet, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun Instrument(id: Int, raw: Double?, supported: Set<Int>, focus: Boolean, modifier: Modifier) {
-    val (label, unit) = Obd.metrics.getValue(id)
-    val value = raw?.takeIf { it.isFinite() }
-    val decimals = when (id) {
-        0x0C, 0x0D, 0x05 -> 0
-        0x7A, 0x5E -> 2
-        else -> 1
+private fun InstrumentGrid(ids: List<Int>, timedValues: Map<Int, TimedValue>, supported: Set<Int>,
+    focus: Boolean, nowMs: Long, primary: Boolean) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 304.dp * LocalDensity.current.fontScale) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (pair in ids.chunked(columns)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (id in pair) Instrument(id, timedValues[id], supported, focus, nowMs, primary,
+                        Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
     }
-    val accent = if (id == 0x7A || id == 0x7C) Color(0xFFFFCB86) else mint
-    Surface(modifier, shape = RoundedCornerShape(18.dp), color = panel, contentColor = Color.White) {
+}
+
+private fun displayLabel(id: Int) = if (id == 0x23) "Pressione rail" else Obd.metrics.getValue(id).first
+private fun displayUnit(id: Int) = if (id == 0x23) "bar" else Obd.metrics.getValue(id).second
+private fun displayValue(id: Int, raw: Double) = if (id == 0x23) raw / 100.0 else raw
+
+@Composable
+private fun Instrument(id: Int, timed: TimedValue?, supported: Set<Int>, focus: Boolean,
+    nowMs: Long, primary: Boolean, modifier: Modifier) {
+    val value = timed?.value?.takeIf { it.isFinite() }
+    val age = timed?.ageMs(nowMs)
+    val stale = age != null && age > 5_000L
+    val decimals = when (id) { 0x0C, 0x0D, 0x05, 0x23 -> 0; 0x7A, 0x5E -> 2; else -> 1 }
+    val accent = when {
+        timed?.quality == ValueQuality.ERROR -> Color(0xFFFF9E9E)
+        timed?.quality == ValueQuality.NO_DATA || stale -> Color(0xFFFFCB86)
+        id == 0x7A || id == 0x7C -> Color(0xFFFFCB86)
+        else -> mint
+    }
+    Surface(modifier, shape = RoundedCornerShape(18.dp), color = if (primary) primaryPanel else panel, contentColor = Color.White) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(label, color = quiet, style = MaterialTheme.typography.labelLarge)
+            Text(displayLabel(id), color = quiet, style = MaterialTheme.typography.labelLarge)
             Text("PID %02X".format(id), color = quiet, style = MaterialTheme.typography.labelSmall)
             Spacer(Modifier.weight(1f))
             if (value != null) {
-                Text(String.format(Locale.ITALY, "%,.${decimals}f", value),
-                    fontWeight = FontWeight.Bold, fontSize = if (id == 0xA6) 24.sp else 32.sp,
-                    lineHeight = 38.sp)
-                Text(unit, color = accent, style = MaterialTheme.typography.labelLarge)
-                Text("Dato valido", color = mint, style = MaterialTheme.typography.labelSmall)
+                Text(String.format(Locale.ITALY, "%,.${decimals}f", displayValue(id, value)),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = when { id == 0xA6 -> 24.sp; primary -> 40.sp; else -> 32.sp },
+                    lineHeight = if (primary) 46.sp else 38.sp,
+                    color = if (stale) quiet else Color.White)
+                Text(displayUnit(id), color = accent, style = MaterialTheme.typography.labelLarge)
+                Text(timed?.qualityLabel(nowMs) ?: "in attesa", color = accent, style = MaterialTheme.typography.labelSmall)
             } else {
                 Text("—", fontSize = 26.sp, color = quiet)
                 Text(when {
                     supported.isEmpty() -> "In attesa"
                     id !in supported -> "PID non rilevato"
-                    focus && id !in ScanPlan(supported, true).each -> "Nessun dato nel ciclo"
+                    timed != null -> timed.qualityLabel(nowMs)
+                    focus && id !in ScanPlan(supported, true).each -> "Non ancora letto nel ciclo"
                     else -> "Dato assente / non valido"
-                }, color = quiet, style = MaterialTheme.typography.bodySmall)
+                }, color = accent, style = MaterialTheme.typography.bodySmall)
             }
-            if (id == 0x04 || id == 0x2F) {
+            if ((id == 0x04 || id == 0x2F) && value != null) {
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                     drawRect(quiet.copy(alpha = 0.22f))
-                    if (value != null) drawRect(accent, size = size.copy(
-                        width = size.width * (value.toFloat() / 100f).coerceIn(0f, 1f)))
+                    drawRect(accent, size = size.copy(width = size.width * (value.toFloat() / 100f).coerceIn(0f, 1f)))
                 }
             }
         }

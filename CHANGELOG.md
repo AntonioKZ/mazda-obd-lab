@@ -1,3 +1,18 @@
+# Sky-D Cockpit
+
+## 1.0.0 (1)
+- Nuova app distinta da Mazda OBD Lab 2.4.2: nome Sky-D Cockpit, package `com.antonio.skydcockpit`, installabile accanto alle versioni precedenti con archivio separato.
+- Dashboard: preset Guida (iniziale), Motore, Diesel/DPF, Preferiti e Tutti; primi quattro strumenti in evidenza.
+- Ultimo valore valido conservato tra cicli, con età e qualità; NO DATA/errori non azzerano la card.
+- Barra collegamento Live: sorgente, ciclo, Hz, richieste, NO DATA, errori, latenza media e tensione adattatore ATRV quando disponibile.
+- Pressione rail mostrata in bar in dashboard; valore originale kPa conservato nei dati/RAW.
+- Schermo mantenuto acceso solo con sessione Live attiva.
+- Test JVM aggiunti per conservazione valore, qualità NO DATA e parsing ATRV. Prova fisica aperta.
+
+---
+
+# Storico Mazda OBD Lab di origine
+
 ## 2.4.2 · Sky-D (33)
 - Letture PCM sperimentali, confronto con il quadro, stima condizionale dell’intervallo DPF e simulazione a due soste. Registro JSON con riferimento manuale e misure calcolate. Confronto CSV offline limitato a segnali e unità riconosciuti.
 - Pacchetto di test indipendente .sky. Test Python e JVM, compilazione, verifica della firma v2 e del manifest superati per la [build 63](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52174740087). Verifica fisica ancora necessaria.

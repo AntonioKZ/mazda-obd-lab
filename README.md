@@ -1,3 +1,11 @@
+# Sky-D Cockpit · 1.0.0
+
+Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.
+
+Novità 1.0.0: preset Guida/Motore/Diesel-DPF/Preferiti/Tutti con Guida iniziale, strumenti principali più grandi, ultimo valore conservato tra cicli con età e qualità (fresco, vecchio, NO DATA, errore, non valido), barra collegamento con ciclo/Hz/richieste/NO DATA/errori/tensione adattatore ATRV, pressione rail in bar in dashboard e schermo acceso durante Live. Collaudo fisico su telefono e auto ancora da eseguire; simulatore e CI non equivalgono alla prova sul veicolo.
+
+---
+
 # Mazda OBD Lab · 2.4.2 Sky-D
 
 [Prima prova e formule](docs/SKYACTIV.md) · [Roadmap](docs/ROADMAP.md) · [Collaudo](docs/TESTS.md) · [Build 63](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52174740087)
