@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Live", "Motore", "Viaggi", "Diagnosi", "PID").forEachIndexed { i, name ->
+                listOf(0 to "Live", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
                     FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) })
                 }
             }
@@ -256,6 +256,10 @@ class MainActivity : ComponentActivity() {
                     devices.forEach { (name, device) ->
                         TextButton(onClick = { start(device) }) { Text(name) }
                     }
+                }
+                if (tab == 5) {
+                    if (session == null) WorkshopPanel()
+                    else Text("Termina il viaggio e disconnetti Live per accedere alle letture ECU.")
                 }
                 if (tab == 0 && supported.isNotEmpty()) Dashboard(values, supported, focus)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")

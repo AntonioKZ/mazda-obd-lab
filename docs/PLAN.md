@@ -1,3 +1,6 @@
+## 2.4.1 · ECU Explorer
+La scheda ECU implementa il profilo di lettura documentato in [EXPLORER.md](EXPLORER.md). Confrontare i software di ogni indirizzo con Car Scanner, verificare gli esiti DTC e salvare lo stato di compatibilità delle due reti. EPB e CMU solo da report.
+
 # Sviluppo e collaudo
 
 [Versioni previste, obiettivi e stato effettivo](ROADMAP.md)

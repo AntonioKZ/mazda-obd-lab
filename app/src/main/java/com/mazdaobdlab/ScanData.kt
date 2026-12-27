@@ -1,0 +1,133 @@
+package com.mazdaobdlab
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+internal fun Scan.json(): JSONObject {
+    val items = JSONArray()
+    for (row in rows) {
+        val n = row.step.station
+        val o = JSONObject().put("station", n.name).put("bus", n.bus).put("tx", n.tx).put("rx", n.rx)
+            .put("request", row.step.request).put("latency_ms", row.ms).put("raw", row.raw)
+            .put("issue", row.reply.problem)
+        if (row.step.request == Inspection.SOFTWARE)
+            o.put("software", row.reply.software() ?: JSONObject.NULL)
+        if (row.step.request == Inspection.DTC) {
+            val codes = row.reply.faults()
+            o.put("codes", if (codes == null) JSONObject.NULL else JSONArray().also { list ->
+                codes.forEach { f ->
+                    list.put(JSONObject().put("code", f.code).put("flags", f.flags).put("state", f.message))
+                }
+            })
+        }
+        items.put(o)
+    }
+    return JSONObject().put("schema", 1).put("source", origin).put("utc_ms", time)
+        .put("type", kind.name).put("note", note).put("rows", items)
+}
+
+internal fun readScan(text: String): Scan {
+    require(text.length <= 512000)
+    val o = JSONObject(text)
+    require(o.getInt("schema") == 1)
+    val source = o.getString("source")
+    require(source in setOf("SIM", "OBD"))
+    val kind = CheckKind.valueOf(o.getString("type"))
+    val steps = Inspection.plan(kind).toSet() + ReadStep(Station.ENGINE, Inspection.SPEED)
+    val items = o.getJSONArray("rows")
+    require(items.length() <= 60)
+    val rows = (0 until items.length()).map { i ->
+        val r = items.getJSONObject(i)
+        val station = Station.valueOf(r.getString("station"))
+        val step = ReadStep(station, r.getString("request"))
+        require(step in steps && r.getString("rx") == station.rx && r.getString("tx") == station.tx &&
+            r.getString("bus") == station.bus)
+        ScanRow(step, r.getString("raw"), r.getLong("latency_ms"))
+    }
+    return Scan(kind, source, o.getLong("utc_ms"), rows, o.getString("note"))
+}
+
+internal data class ModuleInfo(val title: String, val label: String, val target: Station?,
+                               val software: String?, val boot: String?, val noDtc: Boolean,
+                               val entries: List<ScannerEntry>)
+
+internal data class EcuReport(val modules: List<ModuleInfo>, val scan: ScannerReport) {
+    companion object {
+        private val names = linkedMapOf(
+            "Engine control unit" to ("Motore" to Station.ENGINE),
+            "ABS control unit" to ("ABS / DSC" to Station.ABS),
+            "Dashboard" to ("Quadro strumenti" to Station.IC),
+            "BCM" to ("Carrozzeria" to Station.BODY),
+            "Steering" to ("Servosterzo" to Station.EPS),
+            "Access system" to ("Accesso / SSU" to Station.ACCESS),
+            "SRS/Airbag" to ("Airbag / SRS" to Station.SRS),
+            "Parking brake" to ("Freno di stazionamento" to null),
+            "Multimedia" to ("Multimedia" to null)
+        )
+        fun parse(text: String): EcuReport {
+            val scan = ScannerReport.parse(text)
+            val found = linkedSetOf<String>()
+            val sw = mutableMapOf<String, String>()
+            val boot = mutableMapOf<String, String>()
+            val clean = mutableSetOf<String>()
+            var current = ""
+            for (raw in text.lineSequence()) {
+                val line = raw.trim()
+                val key = names.keys.firstOrNull { line.equals(it, true) || line.equals(it + it, true) }
+                if (key != null) {
+                    current = key
+                    found.add(key)
+                } else if (line.startsWith("===") || line.startsWith("OBD-II", true)) current = ""
+                else if (current.isNotEmpty()) {
+                    val v = line.substringAfter(':', "").trim()
+                    if (line.startsWith("No DTC found", true)) clean.add(current)
+                    if (v.length in 1..64 && v.matches(Regex("[a-zA-Z0-9._ /-]+"))) {
+                        if (line.startsWith("Manufacturer ECU software number:", true)) sw[current] = v
+                        if (line.startsWith("Boot software identification:", true)) boot[current] = v
+                    }
+                }
+            }
+            return EcuReport(found.map { title ->
+                val (label, station) = names.getValue(title)
+                val module = if (station == Station.ENGINE) "Motore" else title
+                val codes = scan.entries.filter { it.module.equals(module, true) }
+                ModuleInfo(title, label, station, sw[title], boot[title], title in clean && codes.isEmpty(), codes)
+            }, scan)
+        }
+    }
+}
+
+/** Produces actual PCI segments so the offline preview uses the same decoder. */
+internal class ScanDemo {
+    private var rx = "7E8"
+    fun send(cmd: String): String {
+        require(Inspection.permitted(cmd))
+        if (cmd.startsWith("ATCRA")) rx = cmd.takeLast(3)
+        return when (cmd) {
+            "ATDPN" -> "6"
+            "STPR" -> "53"
+            Inspection.SPEED -> pack("410D00")
+            Inspection.SOFTWARE -> pack("62F188" + ("SIM-" + rx + "-A").toByteArray().joinToString("") {
+                "%02X".format(Locale.ROOT, it)
+            })
+            Inspection.DTC -> when (rx) {
+                "7E8" -> pack("5902FF0101002023450040")
+                "768" -> pack("5902FF5234000B")
+                else -> pack("5902FF")
+            }
+            else -> "OK"
+        }
+    }
+    private fun pack(data: String): String {
+        val n = data.length / 2
+        if (n <= 7) return "$rx 0$n $data"
+        return buildString {
+            append("$rx %04X ".format(Locale.ROOT, 0x1000 + n))
+            append(data.take(12))
+            data.drop(12).chunked(14).forEachIndexed { i, s ->
+                append("\r$rx %02X $s".format(Locale.ROOT, 0x20 + (i + 1) % 16))
+            }
+        }
+    }
+}

@@ -1,3 +1,6 @@
+## 2.4.1 · ECU
+Test aggiunti per filtraggio indirizzo, segmentazione e padding, maschere DTC, comandi esclusi, rifiuto di rete, simulatore, archiviazione e import senza identificativi personali. I test su telefono, vLinker e vettura restano aperti. In CI eseguire i test JVM e la build debug.
+
 ## 2.4.0 · Drive
 - La build 60 di 2.3.1 ha superato i test Python e JVM e creato un APK con firma v2 verificata. I certificati debug delle build 58 e 60 differiscono. La variante debug Drive usa ora un pacchetto distinto. Non disinstallare la serie precedente per provarla.
 - Aggiunte prove di compatibilità tra CSV e JSON, conservazione dei null, copertura, intervalli mancanti, origine mista, tempi non ordinati, eventi e classificazione di report sintetici. La [build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559) ha superato i cinque test Python, testDebugUnitTest e assembleDebug. La suite contiene 35 test JVM.

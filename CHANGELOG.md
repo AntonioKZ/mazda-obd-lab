@@ -1,3 +1,6 @@
+## 2.4.1 · ECU Explorer (32)
+- Sessione separata HS e MS, controllo velocità, letture UDS del software e degli stati DTC per modulo. Inventario Car Scanner, demo e archivio JSON locale. Test Python superati. Test Android in CI e riscontro sul veicolo da completare.
+
 ## 2.4.0 · Drive (31)
 - Analisi locale di file CSV/JSON di Mazda OBD Lab. Grafici con cursore, scorrimento tra campioni con pedale D ≥ 80% e segnalibri. Mostra copertura, mancanze e pause senza unire intervalli oltre 15 secondi.
 - Classificazione offline del testo DTC in inglese di Car Scanner. Le ripetizioni tra riepilogo OBD e singolo modulo vengono escluse a parità di codice, sottocodice e stato normalizzato.

@@ -78,6 +78,27 @@ class Elm(private val device: BluetoothDevice) : Closeable {
 
     private fun exchange(command: String, seconds: Long): String {
         require(Obd.allowed(command)) { "Comando non consentito" }
+        return wire(command, seconds)
+    }
+
+    /** Single-use inspection session. Never admit user text to the request path. */
+    @Synchronized
+    internal fun inspect(kind: CheckKind, record: (ScanRow) -> Unit) {
+        check(ready && !closed && firstRequest)
+        ready = false
+        try {
+            Inspection.run(kind, { command ->
+                require(Inspection.permitted(command))
+                wire(command, 5)
+            }, record)
+        } finally {
+            if (!closed) runCatching { exchange("ATZ", 5) }
+            close()
+        }
+    }
+
+    private fun wire(command: String, seconds: Long): String {
+        check(!closed)
         return timed(seconds) {
             val channel = socket ?: throw IOException("Socket chiuso")
             channel.outputStream.write((command + "\r").toByteArray(Charsets.US_ASCII))

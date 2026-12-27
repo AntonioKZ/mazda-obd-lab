@@ -42,3 +42,6 @@ Riferimento tecnico [SAE J1979, maggio 2007, allegato B](https://www.autonerdz.c
 | 7A B102 | 7 | bit 0 Δp BC int16 / 100, bit 1 ingresso DE e bit 2 uscita FG uint16 / 100 in kPa. Scala confermata sul riferimento, applicazione sulla vettura da verificare |
 
 Per 70 e 71 si scartano i dati A se il bit 2 è attivo e i bit 0–1 del byte di stato valgono 11 binario. Nessuna sottrazione di pressione atmosferica o sostituzione di 6D con 23. Gli scarti percentuali sono in punti. Nessuna inferenza automatica di avaria.
+
+## Sessioni ECU dal 2.4.1
+Comandi, indirizzi documentati e condizioni di arresto in [ECU Explorer](EXPLORER.md). Il percorso Live non espone l’invio UDS.
