@@ -8,7 +8,7 @@ android {
  compileSdk 35
  buildFeatures { compose true; buildConfig true }
  kotlinOptions { jvmTarget = '17' }
- defaultConfig { applicationId 'com.mazdaobdlab'; minSdk 26; targetSdk 35; versionCode 29; versionName '2.3.0'
+ defaultConfig { applicationId 'com.mazdaobdlab'; minSdk 26; targetSdk 35; versionCode 30; versionName '2.3.1'
    buildConfigField 'String', 'BUILD_NUMBER', '"'+(System.getenv('GITHUB_RUN_NUMBER') ?: 'locale')+'"'
    buildConfigField 'String', 'COMMIT', '"'+(System.getenv('GITHUB_SHA') ?: 'locale').take(7)+'"'
  }

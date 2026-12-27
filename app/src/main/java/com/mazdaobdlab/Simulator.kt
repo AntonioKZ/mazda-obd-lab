@@ -35,7 +35,7 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
                 "0163" -> return "41 63 01 27"
                 "0166" -> return "41 66 01 " + hex(32 * load, 4) + " 00 00"
                 "0169" -> return "41 69 03 $egr $egr 00 00 00 00"
-                "016D" -> return "41 6D 03 $rail $rail 00 00 00 00 00 00 00"
+                "016D" -> return "41 6D 03 $rail $rail 00 00 00 00 00 00"
                 "0170" -> return "00C\r0: 41 70 03 $requested ${measured.take(2)}\r1: ${measured.takeLast(2)} 00 00 00 00 00"
                 "0171" -> return "41 71 03 $position $position 00 00 00"
                 "0178" -> return "41 78 03 0B B8 0A 28 00 00 00 00"

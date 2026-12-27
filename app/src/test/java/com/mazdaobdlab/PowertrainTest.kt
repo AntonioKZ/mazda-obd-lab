@@ -46,7 +46,7 @@ class PowertrainTest {
         val ids = Obd.scan(sim::query)
         for (id in Powertrain.groups.keys - 0x7A) {
             assertTrue(id in ids)
-            assertTrue(Powertrain.read(id, sim.query(Obd.command(id))).values.isNotEmpty())
+            assertTrue(Obd.command(id), Powertrain.read(id, sim.query(Obd.command(id))).values.isNotEmpty())
         }
         val plan = ScanPlan(ids, true)
         assertTrue(plan.each.containsAll(listOf(0x70, 0x71, 0x6D, 0x0C, 0x0D, 0x5E)))

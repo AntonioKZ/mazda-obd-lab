@@ -1,3 +1,6 @@
+## 2.3.1 · Simulatore (30)
+- Build 59 interrotta da una risposta simulata 016D di 12 byte anziché 11. Rimosso un byte dalla simulazione. Resta attivo il controllo della lunghezza reale. Ripetizione dei test in CI.
+
 ## 2.3.0 · Acquisizione motore (29)
 - Prosegue dalla 2.2.2.1, build 58. Cinque schede e due profili, intervallo misurato e segnalibro di viaggio al prossimo campione.
 - Confronto in lettura di turbo, rail, geometria ed EGR sul canale A. Aggiunti MAF, EGT, pressioni DPF separatamente disponibili, archivio RAW riapribile e simulazione estesa.

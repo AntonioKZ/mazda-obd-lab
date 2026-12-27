@@ -45,3 +45,5 @@ assembleRelease, lintVitalRelease e testReleaseUnitTest riusciti. Gli stessi 16 
 
 ## 2.2.2.1 — benchmark regression
 - Source: ELM327DSL p. 91, https://www.elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf. Synthetic tests cover BUS BUSY, DATA ERROR, annotated DATA/RX errors, mixed replies and clean response. CI pending; no physical result. Session termination remains open.
+
+Build 59, 28/29 test JVM riusciti. Il decoder ha rifiutato il campione SIM 016D con un byte in eccesso. Correzione del simulatore e identificazione del PID nel test in 2.3.1.
