@@ -1,8 +1,8 @@
 # Mazda OBD Lab · Piano delle versioni
 
-Aggiornato al 27 dicembre 2026. **2.4.2 Sky-D** include **2.4.1 ECU** e le funzionalità di Drive. Usare una sola delle nuove build per il collaudo. [Procedura](SKYACTIV.md).
+Aggiornato al 27 dicembre 2026. [2.4.2 Sky-D · build 63](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52174740087) include [2.4.1 ECU · build 62](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52173626280) e le funzionalità di Drive. Usare una sola delle nuove build per il collaudo. [Procedura](SKYACTIV.md).
 
- La [build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559) è la candidata **2.4.0 Drive**. Il suo codice Android è 31. È una build debug separata, da provare accanto alla serie 2.2. L’archivio precedente resta nella vecchia app.
+La [build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559) è la candidata **2.4.0 Drive**. Il suo codice Android è 31. È una build debug separata, da provare accanto alla serie 2.2. L’archivio precedente resta nella vecchia app.
 
 ## Piano del 13 e 14 dicembre e stato effettivo
 

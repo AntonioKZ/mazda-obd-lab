@@ -1,6 +1,10 @@
 ## 2.4.2 · Sky-D
 Sei prove aggiunte su decodifica, formati errati, liste di richieste e velocità, condizioni per la stima dell’intervallo, due formati CSV. Verifiche su veicolo e telefono aperte. Seguire [procedura e limiti](SKYACTIV.md).
 
+- La [build 63](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52174740087) ha completato 5 test Python, testDebugUnitTest (46 test nel codice) e assembleDebug. Verificati digest dell’archivio Actions, firma APK v2, integrità e manifest.
+- Mazda-OBD-Lab-v2.4.2-a9b6bc8-b63.apk · SHA-256 `422a7ef05c412e46d431bc5060b3dd2e42d5c3a7a7e103a3eb9910dc64f730ef`.
+- Pacchetto com.mazdaobdlab.sky versione 2.4.2 (33), minSdk 26, targetSdk 35, backup disabilitato, permesso INTERNET assente. I certificati debug delle due build differiscono. I due pacchetti sono distinti e gli archivi esistenti restano separati. La versione 2.4.2 include le funzioni della 2.4.1.
+
 ## 2.4.1 · ECU
 Test aggiunti per filtraggio indirizzo, segmentazione e padding, maschere DTC, comandi esclusi, rifiuto di rete, simulatore, archiviazione e import senza identificativi personali. I test su telefono, vLinker e vettura restano aperti. La [build 62](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52173626280) ha superato i 5 test Python, testDebugUnitTest (40 test nel codice) e assembleDebug. Controllati hash dell’archivio Actions, firma APK v2, integrità e manifest. Pacchetto com.mazdaobdlab.ecu versione 2.4.1 (32), minSdk 26, targetSdk 35, backup disabilitato, permesso INTERNET assente.
 - Mazda-OBD-Lab-v2.4.1-8523d66-b62.apk · SHA-256 `4b4722922dee02c83fb0adf0efede838fcdbb9b6d7f5efca45ddac0cac72fe8c`.
