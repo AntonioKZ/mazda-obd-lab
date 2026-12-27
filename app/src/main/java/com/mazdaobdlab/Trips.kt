@@ -236,6 +236,11 @@ fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, 
             }
         }
         if (message.isNotEmpty()) Text(message)
+        if (active == null && source.isEmpty()) {
+            TripPanel(history.firstOrNull { it.name == selected })
+        } else if (active == null) {
+            Text("Disconnettiti per aprire i grafici e i file esterni.", color = muted)
+        }
     }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },

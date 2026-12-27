@@ -1,3 +1,9 @@
+## 2.4.0 · Drive (31)
+- Analisi locale di file CSV/JSON di Mazda OBD Lab. Grafici con cursore, scorrimento tra campioni con pedale D ≥ 80% e segnalibri. Mostra copertura, mancanze e pause senza unire intervalli oltre 15 secondi.
+- Classificazione offline del testo DTC in inglese di Car Scanner. Le ripetizioni tra riepilogo OBD e singolo modulo vengono escluse a parità di codice, sottocodice e stato normalizzato.
+- Il debug usa com.mazdaobdlab.drive e un archivio distinto per coesistere con le vecchie installazioni. Il pacchetto di rilascio resta invariato. Nuovi test da eseguire in CI.
+- 2.3.1 verificata dalla [build 60](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170400916), inclusa verifica locale della firma v2 e del manifest. Nessuna prova fisica.
+
 ## 2.3.1 · Simulatore (30)
 - Build 59 interrotta da una risposta simulata 016D di 12 byte anziché 11. Rimosso un byte dalla simulazione. Resta attivo il controllo della lunghezza reale. Ripetizione dei test in CI.
 

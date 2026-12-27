@@ -1,8 +1,14 @@
-# Mazda OBD Lab · 2.3.1 in collaudo
+# Mazda OBD Lab · Drive 2.4.0
+Questa variante debug può essere installata accanto a Mazda OBD Lab 2.2.x. Ha un archivio distinto. Conserva la versione precedente ed esporta da lì i viaggi da analizzare. Le firme di debug possono variare a ogni build.
+- **Viaggi → Apri CSV o JSON** da disconnesso. Seleziona un export dell’app. Esamina grafici, intervalli, copertura, segnalibri e campioni con pedale D ≥ 80%. Il cursore mostra il tempo relativo all’avvio della registrazione. Il file esterno viene soltanto letto.
+- **Diagnosi → Report Car Scanner** da disconnesso. Incolla il report DTC in inglese e premi Analizza report. Il risultato è riferito a quella scansione, non sostituisce le letture standard 03/07/0A. I test incompleti non bastano per concludere che esista un guasto. [Stati DTC ISO 14229-1, allegato D](https://www.iso.org/standard/72439.html).
+- **Live → Ripresa** per studiare la risposta del motore. Scegli **Completo** per includere tutti i canali decodificabili disponibili in ogni ciclo. Controlla il periodo misurato e le maschere del veicolo prima di interpretare i dati.
+
+## Registrazione
 In **Live** scegli Completo o Ripresa prima di avviare Bluetooth o Simulatore. In **Motore** confronta i valori richiesti e rilevati dalla ECU, quando disponibili. **Viaggi** registra in primo piano anche cambiando scheda. Termina il viaggio, disconnettiti e apri **Diagnosi** per salvare il file RAW della sessione. **PID** mostra i dettagli durante il collegamento.
 La configurazione del veicolo e i valori dei canali sono da verificare fisicamente. I dati dei viaggi e i log restano privati sul dispositivo. Esporta i viaggi prima di sostituire una build con firma diversa.
 
-# Mazda OBD Lab · 2.0 RC1
+## Note della prima versione
 Lettore offline per Android 8 o successivo. Veicolo di riferimento Mazda CX-3 1.8 Skyactiv-D 2018. La compatibilità specifica è ancora da verificare.
 
 ## Prima sessione

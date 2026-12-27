@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         var rawFile by remember { mutableStateOf<File?>(null) }
         var logs by remember { mutableStateOf(emptyList<File>()) }
         var logMenu by remember { mutableStateOf(false) }
+        var pendingLog by rememberSaveable { mutableStateOf("") }
         LaunchedEffect(session) {
             if (session == null) {
                 logs = withContext(Dispatchers.IO) {
@@ -74,8 +75,8 @@ class MainActivity : ComponentActivity() {
         }
         var exportMessage by remember { mutableStateOf("") }
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
-            val file = rawFile
-            if (uri != null && file != null) scope.launch {
+            val file = File(noBackupFilesDir, pendingLog)
+            if (uri != null && pendingLog.isNotEmpty()) scope.launch {
                 exportMessage = withContext(Dispatchers.IO) { runCatching {
                     requireNotNull(contentResolver.openOutputStream(uri)).use { out -> file.inputStream().use { it.copyTo(out) } }
                     "Log esportato"
@@ -289,6 +290,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (tab == 3) {
+                    if (session == null) ScannerPanel()
+                    else Text("Disconnettiti per analizzare il testo di Car Scanner.", color = muted)
                     if (benchmarkSource.isNotEmpty()) LabCard {
                         Text("Comunicazione $benchmarkSource  ·  Mode 01")
                         Text("${benchmark.attempts} richieste  ·  ${benchmark.noData} NO DATA  ·  ${benchmark.errors} errori")
@@ -309,7 +312,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Button(onClick = { rawFile?.let { exporter.launch(it.name) } }) { Text("Esporta RAW JSONL") }
+                            Button(onClick = { rawFile?.let { pendingLog = it.name; exporter.launch(it.name) } }) { Text("Esporta RAW JSONL") }
                             Text("Può includere dati diagnostici identificativi. Limite 20 MB per sessione.",
                                 color = muted, style = MaterialTheme.typography.bodySmall)
                             if (exportMessage.isNotEmpty()) Text(exportMessage)

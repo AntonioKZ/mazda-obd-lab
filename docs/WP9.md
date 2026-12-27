@@ -11,3 +11,6 @@ Prima dell'integrazione concordare schema versionato e prova di importazione con
 
 ## Esportazione schema 2
 Conserva in testa le 26 colonne della serie 2.2 e il formato JSON a oggetti per riga in un array. Seguono schema_version=2, session_utc_ms (corrisponde al nome RAW), focus (0 completo, 1 ripresa), event_ms (segnalibro relativo all’avvio della registrazione, salvato sul primo campione successivo) e le 16 misure di Powertrain.signals. Campi vuoti o null in assenza della lettura in quel ciclo, anche per rotazione. Il file storico mantiene il proprio header. Usare il nome delle colonne, mai la posizione, per importare. SIM resta escluso dalla manutenzione.
+
+### Riapertura 2.4
+Il lettore locale usa nomi delle colonne e accetta solo sorgenti OBD o SIM omogenee. Si limita a 20.000 campioni e 8 Mi caratteri per export dell’app. Le coordinate non fanno parte del modello di analisi. Intervalli non positivi respinti, oltre 15 s esclusi dalle aree. Le stime di chilometri e litri hanno ciascuna la propria base temporale, i L/100 km usano solo le coppie complete e almeno 100 m. La copertura è il tempo con entrambe le letture agli estremi diviso per il tempo fra primo e ultimo campione. Una soglia del pedale è solo un filtro di navigazione. Non ci sono aggiornamenti di odometro né scritture ECU.

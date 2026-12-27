@@ -1,3 +1,8 @@
+## 2.4.0 · Drive
+- La build 60 di 2.3.1 ha superato i test Python e JVM e creato un APK con firma v2 verificata. I certificati debug delle build 58 e 60 differiscono. La variante debug Drive usa ora un pacchetto distinto. Non disinstallare la serie precedente per provarla.
+- Aggiunte prove di compatibilità tra CSV e JSON, conservazione dei null, copertura, intervalli mancanti, origine mista, tempi non ordinati, eventi e classificazione di report sintetici. Esito della build da verificare.
+- Verifiche manuali aperte su telefono e auto. Aprire lo stesso viaggio nei due formati e confrontare km, litri, L/100 km e numero di righe. Verificare che un report con voci incomplete e storiche non le classifichi come guasti del ciclo. Una descrizione DTC senza stato resta da verificare.
+
 ## 2.3.0 · Procedura di verifica
 - Test automatici aggiunti per risposte multiple, maschere, conflitti, unità, errori, segno DPF e profili. Cinque prove Python locali superate. Test JVM e APK demandati ad Actions. Nessun SDK Android locale.
 - Verificare che il simulatore esteso mostri i confronti in Motore e che cambiare scheda durante una registrazione mantenga la raccolta. Dopo la disconnessione verificare l’esportazione del RAW anche al riavvio.

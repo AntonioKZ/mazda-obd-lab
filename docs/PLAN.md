@@ -1,3 +1,7 @@
+## 2.4.0 · Analisi offline
+Aprire file locali senza importazione permanente e senza inviare dati all’esterno. Obiettivo di parità dei riepiloghi sullo stesso export CSV e JSON. Verificare su telefono il selettore Android, il cursore su file con campioni mancanti e le categorie DTC del testo incollato. La scheda non aggiunge una scansione multicanale alla lettura OBD standard.
+Il passo successivo è confrontare i frame grezzi reali con i canali supportati e decidere se l’intervallo di acquisizione è sufficiente. Nessun PID proprietario attivo.
+
 ## 2.3.0 · Acquisizione su strada
 Il profilo Completo richiede i PID decodificabili dichiarati più una voce dell’esploratore a rotazione. Ripresa mantiene la priorità a regime, velocità, pedale D, coppie, turbo, geometria, rail, MAF, portata e tensione, più un PID a rotazione. Pausa rispettivamente 500 o 200 ms dopo il ciclo senza ripetizioni immediate per NO DATA. L’intervallo mostrato è quello misurato tra due cicli. Il tempo dei singoli PID differisce entro il ciclo. Per il dettaglio usare il JSONL.
 Accettazione da completare con il veicolo in sosta e la verifica dei frame multiriga. Sessioni in primo piano e comandi di sola lettura. Resta aperto il confronto con strumento di riferimento.
