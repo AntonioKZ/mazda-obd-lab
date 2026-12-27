@@ -1,6 +1,7 @@
 ## 2.4.0 · Drive
 - La build 60 di 2.3.1 ha superato i test Python e JVM e creato un APK con firma v2 verificata. I certificati debug delle build 58 e 60 differiscono. La variante debug Drive usa ora un pacchetto distinto. Non disinstallare la serie precedente per provarla.
-- Aggiunte prove di compatibilità tra CSV e JSON, conservazione dei null, copertura, intervalli mancanti, origine mista, tempi non ordinati, eventi e classificazione di report sintetici. Esito della build da verificare.
+- Aggiunte prove di compatibilità tra CSV e JSON, conservazione dei null, copertura, intervalli mancanti, origine mista, tempi non ordinati, eventi e classificazione di report sintetici. La [build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559) ha superato i cinque test Python, testDebugUnitTest e assembleDebug. La suite contiene 35 test JVM.
+- APK di collaudo Mazda-OBD-Lab-v2.4.0-0d99c9f-b61.apk, SHA-256 `794591d03ae35651ba5794f78186fcaa33afa235031d64fd78b098d42a45a0eb`. Verificati il digest dell’archivio Actions, l’integrità dell’APK e la firma v2. Il manifest indica pacchetto com.mazdaobdlab.drive, codice 31, minSdk 26, targetSdk 35, backup disattivato e nessun permesso INTERNET. Nessuna chiave di produzione inclusa.
 - Verifiche manuali aperte su telefono e auto. Aprire lo stesso viaggio nei due formati e confrontare km, litri, L/100 km e numero di righe. Verificare che un report con voci incomplete e storiche non le classifichi come guasti del ciclo. Una descrizione DTC senza stato resta da verificare.
 
 ## 2.3.0 · Procedura di verifica

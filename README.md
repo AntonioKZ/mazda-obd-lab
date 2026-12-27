@@ -1,4 +1,6 @@
 # Mazda OBD Lab · Drive 2.4.0
+[Versioni previste e stato](docs/ROADMAP.md) · [Test e firma](docs/TESTS.md) · [APK della build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559)
+
 Questa variante debug può essere installata accanto a Mazda OBD Lab 2.2.x. Ha un archivio distinto. Conserva la versione precedente ed esporta da lì i viaggi da analizzare. Le firme di debug possono variare a ogni build.
 - **Viaggi → Apri CSV o JSON** da disconnesso. Seleziona un export dell’app. Esamina grafici, intervalli, copertura, segnalibri e campioni con pedale D ≥ 80%. Il cursore mostra il tempo relativo all’avvio della registrazione. Il file esterno viene soltanto letto.
 - **Diagnosi → Report Car Scanner** da disconnesso. Incolla il report DTC in inglese e premi Analizza report. Il risultato è riferito a quella scansione, non sostituisce le letture standard 03/07/0A. I test incompleti non bastano per concludere che esista un guasto. [Stati DTC ISO 14229-1, allegato D](https://www.iso.org/standard/72439.html).
