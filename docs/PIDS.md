@@ -27,3 +27,18 @@ Confrontare 01A6 con il quadro a veicolo fermo prima e dopo un tragitto noto. Pe
 
 - [Tabella OBD-II PID](https://en.wikipedia.org/wiki/OBD-II_PIDs) per lunghezze e grandezze.
 - [CSS Electronics, tabella J1979](https://www.csselectronics.com/pages/obd2-pid-table-on-board-diagnostics-j1979) per la temperatura 7C. La tabella lascia vuoti i parametri di conversione di 7A. Scala e segno della pressione richiedono conferma indipendente.
+
+## Canali raggruppati dal formato 2
+Riferimento tecnico [SAE J1979, maggio 2007, allegato B](https://www.autonerdz.com/yabbfiles/Attachments/1979v3.pdf). Verifica su risposte simulate, da confrontare con il veicolo. Le richieste restano Mode 01 solo per PID dichiarati. Serve una risposta completa, univoca, con il bit della misura attivo. Gli interi a due byte sono big endian.
+
+| PID, tabella | Byte | Bit di A e canali esportati |
+|---|---:|---|
+| 66 B82 | 5 | 0 e 1, massa aria A e B da BC e DE / 32 in g/s |
+| 69 B85 | 7 | 0 e 1, EGR A comando e riscontro da B e C × 100/255 in % |
+| 6D B89 | 11 | 0 e 1, rail A comando e riscontro da BC e DE × 10 in kPa. Il pannello divide per 100 per mostrare bar |
+| 70 B92 | 10 | 0 e 1, turbo A comando e riscontro da BC e DE / 32 in kPa |
+| 71 B93 | 6 | 0 e 1, VGT A comando e riscontro da B e C × 100/255 in % |
+| 78 B100 | 9 | 0…3, temperature scarico da BC, DE, FG, HI / 10 − 40 in °C |
+| 7A B102 | 7 | bit 0 Δp BC int16 / 100, bit 1 ingresso DE e bit 2 uscita FG uint16 / 100 in kPa. Scala confermata sul riferimento, applicazione sulla vettura da verificare |
+
+Per 70 e 71 si scartano i dati A se il bit 2 è attivo e i bit 0–1 del byte di stato valgono 11 binario. Nessuna sottrazione di pressione atmosferica o sostituzione di 6D con 23. Gli scarti percentuali sono in punti. Nessuna inferenza automatica di avaria.

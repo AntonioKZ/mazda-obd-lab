@@ -1,3 +1,8 @@
+## 2.3.0 · Procedura di verifica
+- Test automatici aggiunti per risposte multiple, maschere, conflitti, unità, errori, segno DPF e profili. Cinque prove Python locali superate. Test JVM e APK demandati ad Actions. Nessun SDK Android locale.
+- Verificare che il simulatore esteso mostri i confronti in Motore e che cambiare scheda durante una registrazione mantenga la raccolta. Dopo la disconnessione verificare l’esportazione del RAW anche al riavvio.
+- Con veicolo fermo confrontare i due profili sullo stesso adattatore. Controllare le maschere e il tempo tra cicli, anche in caso di NO DATA. Non attribuire a un guasto una lettura assente. Solo il passeggero può usare il segnalibro durante il viaggio.
+
 # Rapporto di collaudo · 2.0 RC1
 Codice app 77c50ed. Android SDK 35, Gradle 8.9, OpenJDK 21 locale. Target Mazda CX-3 1.8 Skyactiv-D 2018.
 

@@ -25,7 +25,7 @@ private val order = (listOf(0x0D, 0x0C, 0x05, 0x5E, 0x7A, 0x7C, 0xA6, 0x04, 0x2F
 private val standard = order.toSet()
 
 @Composable
-fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
+fun Dashboard(values: Map<Int, Double>, supported: Set<Int>, focus: Boolean = false) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("dashboard", 0) }
     var selected by remember(prefs) {
@@ -74,7 +74,7 @@ fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (id in pair) {
-                            Instrument(id, values[id], supported,
+                            Instrument(id, values[id], supported, focus,
                                 Modifier.weight(1f).fillMaxHeight())
                         }
                     }
@@ -93,7 +93,7 @@ fun Dashboard(values: Map<Int, Double>, supported: Set<Int>) {
 }
 
 @Composable
-private fun Instrument(id: Int, raw: Double?, supported: Set<Int>, modifier: Modifier) {
+private fun Instrument(id: Int, raw: Double?, supported: Set<Int>, focus: Boolean, modifier: Modifier) {
     val (label, unit) = Obd.metrics.getValue(id)
     val value = raw?.takeIf { it.isFinite() }
     val decimals = when (id) {
@@ -118,6 +118,7 @@ private fun Instrument(id: Int, raw: Double?, supported: Set<Int>, modifier: Mod
                 Text(when {
                     supported.isEmpty() -> "In attesa"
                     id !in supported -> "PID non rilevato"
+                    focus && id !in ScanPlan(supported, true).each -> "Nessun dato nel ciclo"
                     else -> "Dato assente / non valido"
                 }, color = quiet, style = MaterialTheme.typography.bodySmall)
             }

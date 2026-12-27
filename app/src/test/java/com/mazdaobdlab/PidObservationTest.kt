@@ -12,6 +12,6 @@ class PidObservationTest {
     }
     @Test fun partialAndUnknownAreNotValidated() {
         assertEquals("Dato incompleto o non valido", PidObservation().add(0x7A, "0: 41 7A 01 00 24 00", 30).status)
-        assertEquals("RAW non validato", PidObservation().add(0x70, "0: 41 70 01 00 24 00", 30).status)
+        assertEquals("RAW non validato", PidObservation().add(0x73, "0: 41 73 01 00 24 00", 30).status)
     }
 }

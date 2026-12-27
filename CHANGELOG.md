@@ -1,3 +1,9 @@
+## 2.3.0 · Acquisizione motore (29)
+- Prosegue dalla 2.2.2.1, build 58. Cinque schede e due profili, intervallo misurato e segnalibro di viaggio al prossimo campione.
+- Confronto in lettura di turbo, rail, geometria ed EGR sul canale A. Aggiunti MAF, EGT, pressioni DPF separatamente disponibili, archivio RAW riapribile e simulazione estesa.
+- Schema 2 additivo. Ogni canale è valorizzato solo nel proprio ciclo. Identificazione di build e commit nella schermata principale.
+- Cinque test Python superati. Test Android e JVM affidati alla build del ramo. Collaudo su auto ancora da eseguire.
+
 ## 2.2.2.1 — benchmark error recognition (2026-12-19)
 - Recognize BUS BUSY, DATA ERROR and annotated DATA/RX ERROR lines; count at most one error per attempt. NO DATA remains independent. No new ECU traffic. Regression tests added; CI and physical validation pending.
 

@@ -1,3 +1,7 @@
+## 2.3.0 · Acquisizione su strada
+Il profilo Completo richiede i PID decodificabili dichiarati più una voce dell’esploratore a rotazione. Ripresa mantiene la priorità a regime, velocità, pedale D, coppie, turbo, geometria, rail, MAF, portata e tensione, più un PID a rotazione. Pausa rispettivamente 500 o 200 ms dopo il ciclo senza ripetizioni immediate per NO DATA. L’intervallo mostrato è quello misurato tra due cicli. Il tempo dei singoli PID differisce entro il ciclo. Per il dettaglio usare il JSONL.
+Accettazione da completare con il veicolo in sosta e la verifica dei frame multiriga. Sessioni in primo piano e comandi di sola lettura. Resta aperto il confronto con strumento di riferimento.
+
 # Piano generale e stato · obiettivo 2.0 Complete Edition
 La baseline non definiva pacchetti di lavoro. Questa ripartizione segue le dipendenze tecniche. Il rilascio rimane candidato fino al collaudo.
 

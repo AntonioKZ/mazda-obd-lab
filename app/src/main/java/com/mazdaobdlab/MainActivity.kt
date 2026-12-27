@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -42,17 +44,34 @@ class MainActivity : ComponentActivity() {
         var source by remember { mutableStateOf("") }
         var values by remember { mutableStateOf(emptyMap<Int,Double>()) }
         var supported by remember { mutableStateOf(emptySet<Int>()) }
+        var signals by remember { mutableStateOf(emptyMap<String, Double>()) }
+        var detail by remember { mutableStateOf(emptyMap<Int, String>()) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var focus by rememberSaveable { mutableStateOf(false) }
+        var period by remember { mutableLongStateOf(0L) }
+        var sessionStamp by remember { mutableLongStateOf(0L) }
         var tick by remember { mutableLongStateOf(0L) }
         var request by remember { mutableStateOf(false) }
         var dtc by remember { mutableStateOf("") }
         var observations by remember { mutableStateOf(emptyMap<Int, PidObservation>()) }
         var benchmark by remember { mutableStateOf(BenchmarkSummary()) }
         var benchmarkSource by remember { mutableStateOf("") }
-        var explorer by remember { mutableStateOf(false) }
         var category by remember { mutableStateOf(PidCatalog.ALL) }
         var categoryMenu by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var rawFile by remember { mutableStateOf<File?>(null) }
+        var logs by remember { mutableStateOf(emptyList<File>()) }
+        var logMenu by remember { mutableStateOf(false) }
+        LaunchedEffect(session) {
+            if (session == null) {
+                logs = withContext(Dispatchers.IO) {
+                    noBackupFilesDir.listFiles().orEmpty().filter {
+                        it.name.startsWith("diagnostic-") && it.extension == "jsonl"
+                    }.sortedByDescending { it.name }
+                }
+                rawFile = logs.firstOrNull()
+            }
+        }
         var exportMessage by remember { mutableStateOf("") }
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
             val file = rawFile
@@ -72,6 +91,9 @@ class MainActivity : ComponentActivity() {
             source = ""
             values = emptyMap()
             supported = emptySet()
+            signals = emptyMap()
+            detail = emptyMap()
+            period = 0
             tick = 0
             request = false
             dtc = ""
@@ -101,8 +123,15 @@ class MainActivity : ComponentActivity() {
             devices = emptyList()
             val elm = device?.let { Elm(it) }
             transport = elm
-            val underlying: (String) -> String = elm?.let { it::query } ?: Simulator()::query
-            val log = File(noBackupFilesDir, "diagnostic-${System.currentTimeMillis()}-${if (elm == null) "SIM" else "OBD"}.jsonl")
+            val underlying: (String) -> String = elm?.let { it::query } ?: Simulator(extended = true)::query
+            val stamp = System.currentTimeMillis()
+            sessionStamp = stamp
+            val origin = if (elm == null) "SIM" else "OBD"
+            val fast = focus
+            val log = File(noBackupFilesDir, "diagnostic-$stamp-$origin.jsonl")
+            fun rawRow() = JSONObject().put("source", origin).put("version", BuildConfig.VERSION_NAME)
+                .put("session_utc_ms", stamp).put("profile", if (fast) "focus" else "full")
+                .put("utc_ms", System.currentTimeMillis())
             rawFile = log
             val stats = mutableMapOf<Int, PidObservation>()
             var measured = BenchmarkSummary()
@@ -113,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 fun record(raw: String?, error: String?) {
                     val latency = SystemClock.elapsedRealtime() - start
                     if (cmd.startsWith("01") && cmd.length == 4) measured = measured.add(latency, raw, error)
-                    if (log.length() < 20_000_000L) log.appendText(JSONObject().put("utc_ms", System.currentTimeMillis()).put("elapsed_ms", start).put("latency_ms", SystemClock.elapsedRealtime()-start).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).toString()+"\n")
+                    if (log.length() < 20_000_000L) log.appendText(rawRow().put("elapsed_ms", start).put("latency_ms", latency).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).toString()+"\n")
                 }
                 val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
                 record(raw, null)
@@ -127,7 +156,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     val ids = withContext(Dispatchers.IO) {
                         elm?.connect { cmd, reply ->
-                            log.appendText(JSONObject().put("utc_ms", System.currentTimeMillis()).put("elapsed_ms", SystemClock.elapsedRealtime()).put("command", cmd).put("raw", reply).put("phase", "setup").toString()+"\n")
+                            log.appendText(rawRow().put("elapsed_ms", SystemClock.elapsedRealtime()).put("command", cmd).put("raw", reply).put("phase", "setup").toString()+"\n")
                         }
                         if (elm != null) { query("ATI"); query("ATRV") }
                         Obd.scan(query).also { if (elm != null) query("ATDP") }
@@ -136,9 +165,8 @@ class MainActivity : ComponentActivity() {
                     supported = ids
                     source = if (elm == null) "SIM" else "OBD"
                     status = "Scansione • ${ids.size} PID"
-                    val poll = Obd.metrics.keys.intersect(ids)
-                    val discovery = ids.minus(poll).sorted()
-                    var discoveryIndex = 0
+                    val plan = ScanPlan(ids, fast)
+                    var cycle = 0
                     while (isActive) {
                         if (request) {
                             dtc = withContext(Dispatchers.IO) {
@@ -150,23 +178,31 @@ class MainActivity : ComponentActivity() {
                             }
                             request = false
                         }
-                        values = withContext(Dispatchers.IO) {
-                            if (elm != null && discovery.isNotEmpty()) {
-                                query(Obd.command(discovery[discoveryIndex % discovery.size]))
-                                discoveryIndex = (discoveryIndex + 1) % discovery.size
-                            }
-                            poll.mapNotNull { id ->
+                        val batch = withContext(Dispatchers.IO) {
+                            val basic = mutableMapOf<Int, Double>()
+                            val advanced = mutableMapOf<String, Double>()
+                            val details = mutableMapOf<Int, String>()
+                            for (id in plan.cycle(cycle++)) {
                                 ensureActive()
-                                val cmd = Obd.command(id)
-                                val first = query(cmd)
-                                val raw = if (first.trim().equals("NO DATA", ignoreCase = true)) query(cmd) else first
-                                Obd.decode(id, raw)?.let { id to it }
-                            }.toMap()
+                                val raw = query(Obd.command(id))
+                                if (id in Obd.metrics) Obd.decode(id, raw)?.let { basic[id] = it }
+                                if (id in Powertrain.groups) {
+                                    val reading = Powertrain.read(id, raw)
+                                    advanced.putAll(reading.values)
+                                    details[id] = reading.detail
+                                }
+                            }
+                            Triple(basic, advanced, details)
                         }
-                        observations = withContext(Dispatchers.IO) { stats.toMap() }
+                        values = batch.first
+                        signals = batch.second
+                        detail = batch.third
+                        observations = stats.toMap()
                         benchmark = measured
-                        tick = SystemClock.elapsedRealtime()
-                        delay(if (elm == null) 1000L else 500L)
+                        val now = SystemClock.elapsedRealtime()
+                        if (tick != 0L) period = now - tick
+                        tick = now
+                        delay(if (elm == null) 1000L else plan.delayMs)
                     }
                 } catch (e: Exception) {
                     if (isActive) stop(e.message ?: "Connessione interrotta")
@@ -176,22 +212,39 @@ class MainActivity : ComponentActivity() {
         }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
             Text("Mazda OBD Lab v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
-            Text("VersionCode ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
+            Text("Build ${BuildConfig.BUILD_NUMBER} · ${BuildConfig.COMMIT} · codice ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
-                "OBD" -> "ELM327 • sola lettura"
+                "OBD" -> "OBD  ·  sola lettura"
                 else -> "CX-3   /   1.8 SKYACTIV-D   /   2018"
             }, color = MaterialTheme.colorScheme.primary)
-            if (session != null) OutlinedButton(onClick = { stop("Disconnesso") }) { Text("Disconnetti") }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(status)
-                if (benchmarkSource.isNotEmpty()) {
-                    Text("Benchmark $benchmarkSource • richieste Mode 01")
-                    Text("Tentativi: ${benchmark.attempts} • NO DATA: ${benchmark.noData} • errori: ${benchmark.errors}")
-                    Text("Latenza complessiva media: ${benchmark.meanMs?.let { "%.1f".format(it) } ?: "—"} ms • non latenza ECU")
+            if (session != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text((if (focus) "Ripresa" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
+                    Modifier.weight(1f), color = muted, style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = { stop("Disconnesso") }) { Text("Disconnetti") }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Live", "Motore", "Viaggi", "Diagnosi", "PID").forEachIndexed { i, name ->
+                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) })
                 }
-                if (session == null) {
+            }
+            val scroll = rememberScrollState()
+            LaunchedEffect(tab) { scroll.scrollTo(0) }
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (tab == 0 || (session == null && tab in listOf(1, 4))) {
+                    Text(status)
+                }
+                if (session == null && tab == 0) {
+                    Text("Profilo di acquisizione", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !focus, onClick = { focus = false }, label = { Text("Completo") })
+                        FilterChip(selected = focus, onClick = { focus = true }, label = { Text("Ripresa") })
+                    }
+                    Text(if (focus) "Priorità a pedale, coppia, turbo e rail. Altri PID a rotazione, con campi vuoti tra letture."
+                        else "Tutti i canali decodificabili per ciclo. Un PID extra a rotazione.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             if (Elm.hasPermission(this@MainActivity)) refresh()
@@ -203,10 +256,11 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { start(device) }) { Text(name) }
                     }
                 }
-                if (supported.isNotEmpty()) {
-                    OutlinedButton(onClick = { explorer = !explorer }) { Text(if (explorer) "Dashboard" else "PID Explorer (${supported.size})") }
-                }
-                if (explorer && supported.isNotEmpty()) {
+                if (tab == 0 && supported.isNotEmpty()) Dashboard(values, supported, focus)
+                if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
+                if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
+                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2)
+                if (tab == 4 && supported.isNotEmpty()) {
                     val filtered = PidCatalog.filter(supported, category)
                     Box {
                         OutlinedButton(onClick = { categoryMenu = true }) { Text("$category • ${filtered.size}/${supported.size}") }
@@ -223,23 +277,52 @@ class MainActivity : ComponentActivity() {
                         Text(info.category, style = MaterialTheme.typography.labelSmall)
                         val metric = Obd.metrics[id]
                         val value = values[id]
-                        Text(if (metric == null) "RAW • decoder non disponibile" else if (value == null) "Dato assente / non valido" else "${"%.2f".format(value)} ${metric.second}", style = MaterialTheme.typography.bodyMedium)
+                        Text(when {
+                            id in detail -> detail.getValue(id)
+                            id in Powertrain.groups -> "Canali nella scheda Motore"
+                            metric == null -> "RAW • decoder non disponibile"
+                            value == null -> "Nessun dato in questo ciclo"
+                            else -> "${value.fmt(2)} ${metric.second}"
+                        }, style = MaterialTheme.typography.bodyMedium)
                         Text(o?.let { "${it.status} • ${it.replies}/${it.attempts} risposte • ${it.latencyMs} ms\n${it.raw}" } ?: "In attesa", style = MaterialTheme.typography.bodySmall)
                         HorizontalDivider()
                     }
-                } else Dashboard(values, supported)
-                if (session == null && rawFile?.exists() == true) {
-                    OutlinedButton(onClick = { rawFile?.let { exporter.launch(it.name) } }) { Text("Esporta log diagnostico RAW") }
                 }
-                if (exportMessage.isNotEmpty()) Text(exportMessage)
-                Trips(values, source, tick)
-                HorizontalDivider()
-                Button(enabled = source.isNotEmpty() && !request, onClick = {
-                    dtc = "Lettura in corso…"
-                    request = true
-                }) { Text("Leggi codici DTC") }
-                if (dtc.isNotEmpty()) Text(dtc)
-                if (supported.isNotEmpty()) Text("PID 01 • " + supported.sorted().joinToString(" ") { "%02X".format(it) })
+                if (tab == 3) {
+                    if (benchmarkSource.isNotEmpty()) LabCard {
+                        Text("Comunicazione $benchmarkSource  ·  Mode 01")
+                        Text("${benchmark.attempts} richieste  ·  ${benchmark.noData} NO DATA  ·  ${benchmark.errors} errori")
+                        Text("Tempo medio per richiesta  ·  ${benchmark.meanMs.fmt()} ms", color = muted)
+                    }
+                    if (session == null && logs.isNotEmpty()) {
+                        LabCard {
+                            Text("Archivio RAW  ·  ${logs.size} sessioni")
+                            Box {
+                                OutlinedButton(onClick = { logMenu = true }) { Text(rawFile?.name ?: "Scegli sessione") }
+                                DropdownMenu(expanded = logMenu, onDismissRequest = { logMenu = false }) {
+                                    logs.forEach { log ->
+                                        DropdownMenuItem(text = { Text(log.name) }, onClick = {
+                                            rawFile = log
+                                            logMenu = false
+                                            exportMessage = ""
+                                        })
+                                    }
+                                }
+                            }
+                            Button(onClick = { rawFile?.let { exporter.launch(it.name) } }) { Text("Esporta RAW JSONL") }
+                            Text("Può includere dati diagnostici identificativi. Limite 20 MB per sessione.",
+                                color = muted, style = MaterialTheme.typography.bodySmall)
+                            if (exportMessage.isNotEmpty()) Text(exportMessage)
+                        }
+                    }
+                    Text("DTC standard  ·  03 / 07 / 0A", style = MaterialTheme.typography.titleMedium)
+                    Button(enabled = source.isNotEmpty() && !request, onClick = {
+                        dtc = "Lettura in corso…"
+                        request = true
+                    }) { Text("Leggi codici DTC") }
+                    if (dtc.isNotEmpty()) Text(dtc)
+                }
+                if (tab == 4 && supported.isNotEmpty()) Text("PID 01 • " + supported.sorted().joinToString(" ") { "%02X".format(it) })
             }
         }
     }

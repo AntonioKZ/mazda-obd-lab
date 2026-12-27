@@ -73,7 +73,7 @@ object Obd {
         return result
     }
 
-    private fun payloads(pid: Int, raw: String) = frames(raw)
+    internal fun payloads(pid: Int, raw: String) = frames(raw)
         .filter { it.startsWith("41" + hex(pid)) }.map { it.drop(4) }
 
     fun scan(query: (String) -> String): Set<Int> {
@@ -99,7 +99,8 @@ object Obd {
             else -> return null
         }
         // Avoid silently choosing a controller when ECUs disagree.
-        val data = payloads(pid, response).filter { it.length == n * 2 }.distinct().singleOrNull()
+        if (BenchmarkSummary().add(0, response, null).errors > 0) return null
+        val data = payloads(pid, response).distinct().singleOrNull()?.takeIf { it.length == n * 2 }
             ?: return null
         if (pid == 0x7A || pid == 0x7C) {
             if (data.take(2).toInt(16) and 1 == 0) return null

@@ -8,3 +8,6 @@ Un file per viaggio. Importazione manuale offline, nessuna sincronizzazione atti
 - Proposta per il ricevente: deduplicare copie identiche tramite SHA-256, mostrare anteprima e chiedere associazione locale al veicolo. Verificare anche la duplicazione dello stesso viaggio nei due formati.
 
 Prima dell'integrazione concordare schema versionato e prova di importazione con il gestore AutoCare Manager. ExportTest copre solo il lato produttore.
+
+## Esportazione schema 2
+Conserva in testa le 26 colonne della serie 2.2 e il formato JSON a oggetti per riga in un array. Seguono schema_version=2, session_utc_ms (corrisponde al nome RAW), focus (0 completo, 1 ripresa), event_ms (segnalibro relativo all’avvio della registrazione, salvato sul primo campione successivo) e le 16 misure di Powertrain.signals. Campi vuoti o null in assenza della lettura in quel ciclo, anche per rotazione. Il file storico mantiene il proprio header. Usare il nome delle colonne, mai la posizione, per importare. SIM resta escluso dalla manutenzione.

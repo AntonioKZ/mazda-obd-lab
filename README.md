@@ -1,3 +1,7 @@
+# Mazda OBD Lab · 2.3.0 in collaudo
+In **Live** scegli Completo o Ripresa prima di avviare Bluetooth o Simulatore. In **Motore** confronta i valori richiesti e rilevati dalla ECU, quando disponibili. **Viaggi** registra in primo piano anche cambiando scheda. Termina il viaggio, disconnettiti e apri **Diagnosi** per salvare il file RAW della sessione. **PID** mostra i dettagli durante il collegamento.
+La configurazione del veicolo e i valori dei canali sono da verificare fisicamente. I dati dei viaggi e i log restano privati sul dispositivo. Esporta i viaggi prima di sostituire una build con firma diversa.
+
 # Mazda OBD Lab · 2.0 RC1
 Lettore offline per Android 8 o successivo. Veicolo di riferimento Mazda CX-3 1.8 Skyactiv-D 2018. La compatibilità specifica è ancora da verificare.
 

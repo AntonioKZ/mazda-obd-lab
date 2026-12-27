@@ -26,8 +26,9 @@ import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-private val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "longitude", "accuracy_m") +
-    Obd.metrics.keys.sorted().map { Obd.command(it) }
+internal val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "longitude", "accuracy_m") +
+    Obd.metrics.keys.sorted().map { Obd.command(it) } +
+    listOf("schema_version", "session_utc_ms", "focus", "event_ms") + Powertrain.signals.map { it.key }
 
 // Only numeric values and fixed source tokens are written. No free text in CSV.
 internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
@@ -64,7 +65,8 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
 
 @SuppressLint("MissingPermission")
 @Composable
-fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
+fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
+          sessionStamp: Long, focus: Boolean, visible: Boolean) {
     val context = LocalContext.current
     val folder = remember { File(context.noBackupFilesDir, "trips") }
     val lock = remember { Mutex() }
@@ -78,6 +80,8 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf("") }
+    var marker by remember(active) { mutableStateOf<Long?>(null) }
+    var markers by remember(active) { mutableIntStateOf(0) }
     val stats = remember(active) { TripStats() }
     var summary by remember { mutableStateOf("") }
     var start by remember { mutableLongStateOf(0L) }
@@ -131,8 +135,10 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
         val point = fix?.takeIf {
             gps && source == "OBD" && (tick - it.elapsedRealtimeNanos / 1000000) in 0L..5000L
         }
+        val at = marker?.takeIf { it <= tick - start }
         val fields = listOf(System.currentTimeMillis(), tick - start, source, point?.latitude,
-            point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] }
+            point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] } +
+            listOf(2, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] }
         try {
             withContext(Dispatchers.IO) {
                 lock.withLock {
@@ -140,6 +146,10 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
                     val header = if (file.length() == 0L) columns.joinToString(",") + "\n" else ""
                     file.appendText(header + fields.joinToString(",") { it?.toString().orEmpty() } + "\n")
                 }
+            }
+            if (at != null) {
+                marker = null
+                markers++
             }
             stats.add(tick, values[13], values[94])
             val avg = stats.consumption?.let { "%.1f".format(it) } ?: "—"
@@ -151,6 +161,8 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
             message = "Scrittura non riuscita. Viaggio interrotto."
         }
     }
+
+    if (!visible) return
 
     @Composable
     fun exportButton(json: Boolean) {
@@ -185,7 +197,8 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
             })
             Text("Salva coordinate GPS", Modifier.padding(12.dp))
         }
-        Button(enabled = source.isNotEmpty(), onClick = {
+        if (source.isEmpty()) Text("Per registrare, apri Live e collegati oppure avvia il simulatore.")
+        Button(enabled = source.isNotEmpty() && marker == null, onClick = {
             if (active != null) active = null else {
                 val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
                 selected = "$stamp-$source.csv"
@@ -198,6 +211,11 @@ fun Trips(values: Map<Int, Double>, source: String, tick: Long) {
         if (summary.isNotEmpty()) Text("Stime ultima sessione · $summary")
         if (active != null) {
             Text("Registrazione in primo piano · $source")
+            OutlinedButton(enabled = marker == null, onClick = { marker = SystemClock.elapsedRealtime() - start }) {
+                Text(if (marker == null) "Segna calo di potenza  ·  $markers" else "Salvataggio al prossimo ciclo…")
+            }
+            Text("Durante il viaggio può interagire solo un passeggero. Mantieni l’app visibile.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
         } else if (selected.isNotEmpty()) {
             Box {
                 OutlinedButton(onClick = { menu = true }) { Text(selected) }

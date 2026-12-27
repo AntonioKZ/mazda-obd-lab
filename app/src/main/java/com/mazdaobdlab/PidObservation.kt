@@ -15,6 +15,7 @@ data class PidObservation(
         val state = when {
             response.trim().equals("NO DATA", true) -> "NO DATA"
             !matching -> "Risposta non riconosciuta"
+            id in Powertrain.groups && id !in Obd.metrics -> Powertrain.read(id, response).detail
             id !in Obd.metrics -> "RAW non validato"
             Obd.decode(id, response) != null -> "Dato valido"
             else -> "Dato incompleto o non valido"

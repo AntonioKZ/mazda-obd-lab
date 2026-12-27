@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Offline ECU fixture. The 60 s speed cycle averages 54 km/h. */
-class Simulator(private val nanos: () -> Long = System::nanoTime) {
+class Simulator(private val extended: Boolean = false, private val nanos: () -> Long = System::nanoTime) {
     private val start = nanos()
 
     fun query(command: String): String {
@@ -17,6 +17,30 @@ class Simulator(private val nanos: () -> Long = System::nanoTime) {
         val speed = 54 + 36 * wave
         val km = (54 * seconds + 36 * (1 - cos(omega * seconds)) / omega) / 3600
 
+        if (extended) {
+            val load = 40 + 28 * wave
+            val rail = hex(4200 + 100 * load, 4)
+            val requested = hex(32 * (103 + load), 4)
+            val measured = hex(32 * (103 + load - 2 * cos(omega * seconds)), 4)
+            val position = hex(load * 2, 2)
+            val egr = hex(100 - load, 2)
+            when (command) {
+                "0120" -> return "41 20 20 02 00 01"
+                "0140" -> return "41 40 40 80 00 05"
+                "0160" -> return "41 60 E4 89 81 51"
+                "0123" -> return "41 23 $rail"
+                "0142" -> return "41 42 36 B0"
+                "0149" -> return "41 49 $position"
+                "0161", "0162" -> return "41 " + command.takeLast(2) + " " + hex(125 + load, 2)
+                "0163" -> return "41 63 01 27"
+                "0166" -> return "41 66 01 " + hex(32 * load, 4) + " 00 00"
+                "0169" -> return "41 69 03 $egr $egr 00 00 00 00"
+                "016D" -> return "41 6D 03 $rail $rail 00 00 00 00 00 00 00"
+                "0170" -> return "00C\r0: 41 70 03 $requested ${measured.take(2)}\r1: ${measured.takeLast(2)} 00 00 00 00 00"
+                "0171" -> return "41 71 03 $position $position 00 00 00"
+                "0178" -> return "41 78 03 0B B8 0A 28 00 00 00 00"
+            }
+        }
         return when (command) {
             "ATZ", "ATI" -> "ELM327 SIM"
             "ATDP" -> "ISO 15765-4 (CAN 11/500)"
