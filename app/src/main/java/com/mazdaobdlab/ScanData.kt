@@ -21,10 +21,21 @@ internal fun Scan.json(): JSONObject {
                 }
             })
         }
+        Diesel.find(row.step.request)?.let { signal ->
+            val reading = signal.decode(row.reply)
+            o.put("signal", signal.name).put("unit", signal.unit).put("experimental", true)
+                .put("value", reading.value ?: JSONObject.NULL).put("issue", reading.issue)
+            row.reply.bytes?.let { o.put("payload", JSONArray(it)) }
+        }
         items.put(o)
     }
     return JSONObject().put("schema", 1).put("source", origin).put("utc_ms", time)
-        .put("type", kind.name).put("note", note).put("rows", items)
+        .put("type", kind.name).put("note", note).put("rows", items).also { json ->
+            if (kind == CheckKind.MAZDA) {
+                json.put("dash_km_manual", dashKm ?: JSONObject.NULL)
+                json.put("pcm_minus_dash_km", gap() ?: JSONObject.NULL)
+            }
+        }
 }
 
 internal fun readScan(text: String): Scan {
@@ -45,7 +56,10 @@ internal fun readScan(text: String): Scan {
             r.getString("bus") == station.bus)
         ScanRow(step, r.getString("raw"), r.getLong("latency_ms"))
     }
-    return Scan(kind, source, o.getLong("utc_ms"), rows, o.getString("note"))
+    val dash = if (o.isNull("dash_km_manual")) null else o.get("dash_km_manual").toString().toInt().also {
+        require(kind == CheckKind.MAZDA && it in 0..9_999_999)
+    }
+    return Scan(kind, source, o.getLong("utc_ms"), rows, o.getString("note"), dash)
 }
 
 internal data class ModuleInfo(val title: String, val label: String, val target: Station?,
@@ -99,11 +113,23 @@ internal data class EcuReport(val modules: List<ModuleInfo>, val scan: ScannerRe
 }
 
 /** Produces actual PCI segments so the offline preview uses the same decoder. */
-internal class ScanDemo {
+internal class ScanDemo(private val nextStop: Boolean = false) {
     private var rx = "7E8"
     fun send(cmd: String): String {
         require(Inspection.permitted(cmd))
         if (cmd.startsWith("ATCRA")) rx = cmd.takeLast(3)
+        Diesel.find(cmd)?.let { signal ->
+            val bytes = if (nextStop) when (signal) {
+                Diesel.ODO -> "018768"
+                Diesel.COUNT -> "0141"
+                Diesel.DISTANCE -> "00008000"
+                Diesel.PM -> "0280"
+                Diesel.PM_DSD -> "0250"
+                Diesel.PM_GEN -> "0300"
+                else -> signal.sample
+            } else signal.sample
+            return pack("62" + cmd.drop(2) + bytes)
+        }
         return when (cmd) {
             "ATDPN" -> "6"
             "STPR" -> "53"

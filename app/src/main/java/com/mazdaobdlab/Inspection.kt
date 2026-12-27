@@ -19,8 +19,9 @@ internal enum class Station(val bus: String, val tx: String, val nameIt: String)
 }
 
 internal enum class CheckKind(val title: String) {
-    HS("ECU · HS-CAN"),
-    MS("ECU · MS-CAN")
+    MAZDA("Mazda · DPF"),
+    HS("HS-CAN"),
+    MS("MS-CAN")
 }
 
 internal data class ReadStep(val station: Station, val request: String)
@@ -28,7 +29,7 @@ internal data class ScanRow(val step: ReadStep, val raw: String, val ms: Long) {
     val reply = IsoReply.parse(step.station.rx, step.request, raw)
 }
 internal data class Scan(val kind: CheckKind, val origin: String, val time: Long, val rows: List<ScanRow>,
-                         val note: String = "")
+                         val note: String = "", val dashKm: Int? = null)
 
 internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
     companion object {
@@ -129,9 +130,11 @@ internal object Inspection {
     const val SPEED = "010D"
     private val controls = setOf("ATTP6", "ATDPN", "ATH1", "ATD0", "ATCAF1", "ATCFC1",
         "STP53", "STPR", "ATZ") + Station.entries.flatMap { listOf("ATSH" + it.tx, "ATCRA" + it.rx) }
-    fun permitted(command: String) = command in controls || command in setOf(SPEED, SOFTWARE, DTC)
+    fun permitted(command: String) = command in controls || command in setOf(SPEED, SOFTWARE, DTC) ||
+        Diesel.find(command) != null
 
     fun plan(kind: CheckKind) = when (kind) {
+        CheckKind.MAZDA -> Diesel.entries.map { ReadStep(Station.ENGINE, it.request) }
         CheckKind.HS, CheckKind.MS -> Station.entries.filter { it.bus == kind.name }.flatMap {
             listOf(ReadStep(it, SOFTWARE), ReadStep(it, DTC))
         }
@@ -180,6 +183,7 @@ internal object Inspection {
         }
         for (step in plan(kind)) {
             if (kind == CheckKind.HS && step.request == SOFTWARE && step.station != Station.ENGINE) stopped()
+            if (kind == CheckKind.MAZDA && step.request == Diesel.COUNT.request) stopped()
             read(step)
         }
     }

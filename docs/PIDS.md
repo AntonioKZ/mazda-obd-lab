@@ -15,7 +15,7 @@ Nessuna misura è stata validata sul veicolo. Le voci standard sono riferimenti 
 | 017C | 9 | temperatura DPF °C | se A bit 0, (256 B + C) / 10 − 40 | sperimentale |
 | 01A6 | 4 | odometro km | uint32(ABCD) / 10, escluso FFFFFFFF | standard |
 | 03, 07, 0A | variabile | DTC memorizzati, pendenti, permanenti | prefissi 43, 47, 4A e coppie di byte, conteggio CAN se presente | standard |
-| 220434, 220432 | ignoti | candidati Mazda dal prototipo 1f2018b | ignoto | disabilitati, senza fonte tecnica |
+| 22DD01, 22042B/C/D, 220432/34/35, 220380, 22F47A | variabile | sessione Mazda · DPF | [formule e fonti](SKYACTIV.md) | sperimentali solo in ECU, esclusi da Live |
 
 La scansione aggrega le maschere di più centraline. Con intestazioni disattivate non identifica il modulo sorgente. Valori discordanti per lo stesso PID restano indisponibili. Un PID annunciato va confermato con una risposta valida. Un odometro mancante resta sconosciuto. Le distanze da cancellazione guasti o con spia accesa non rappresentano il totale.
 

@@ -43,7 +43,7 @@ internal fun WorkshopPanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dir = remember { File(context.noBackupFilesDir, "inspections") }
-    var mode by remember { mutableStateOf(CheckKind.HS) }
+    var mode by remember { mutableStateOf(CheckKind.MAZDA) }
     var job by remember { mutableStateOf<Job?>(null) }
     var channel by remember { mutableStateOf<Elm?>(null) }
     var devices by remember { mutableStateOf(emptyList<Pair<String, BluetoothDevice>>()) }
@@ -99,7 +99,7 @@ internal fun WorkshopPanel() {
             }
         }
     }
-    fun start(device: BluetoothDevice?) {
+    fun start(device: BluetoothDevice?, nextStop: Boolean = false) {
         if (job != null || (device != null && !parked)) return
         val kind = mode
         val origin = if (device == null) "SIM" else "OBD"
@@ -127,7 +127,7 @@ internal fun WorkshopPanel() {
                             elm.connect()
                             coroutine.ensureActive()
                             elm.inspect(kind, collect)
-                        } else Inspection.run(kind, ScanDemo()::send, collect)
+                        } else Inspection.run(kind, ScanDemo(nextStop)::send, collect)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -158,7 +158,7 @@ internal fun WorkshopPanel() {
     }
 
     LabCard {
-        Text("ECU Explorer", style = MaterialTheme.typography.titleLarge)
+        Text("ECU Explorer · SKYACTIV-D", style = MaterialTheme.typography.titleLarge)
         Text("Verifica a veicolo fermo  ·  sola lettura", color = aqua)
         if (job == null) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -174,6 +174,7 @@ internal fun WorkshopPanel() {
                 }
             }
             Text(when (mode) {
+                CheckKind.MAZDA -> "Prova sperimentale · odometro PCM, DPF e contatori. Verifica prima i km con il quadro."
                 CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS."
                 CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53."
             }, color = muted)
@@ -237,8 +238,18 @@ internal fun WorkshopPanel() {
                 }) { Text("Esporta JSON con risposte RAW") }
             }
         }
-        EcuResults(result, report)
+        if (result.kind == CheckKind.MAZDA) key(result.time, result.origin) {
+            MazdaResults(result, saved, current != null) { km ->
+                val updated = result.copy(dashKm = km)
+                withContext(Dispatchers.IO) { archive(dir, updated) }
+                if (scan === result) scan = updated
+            }
+            if (result.origin == "SIM" && result.dashKm == 100000 && result.gap() == 0.0) {
+                OutlinedButton(onClick = { start(null, nextStop = true) }) { Text("Simula dopo 200 km") }
+            }
+        } else EcuResults(result, report)
     }
+    if (mode == CheckKind.MAZDA) CsvPanel(scan)
     ReportPanel(report) { report = it }
 }
 

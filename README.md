@@ -1,8 +1,14 @@
-# Mazda OBD Lab · 2.4.1 ECU
+# Mazda OBD Lab · 2.4.2 Sky-D
+
+[Prima prova e formule](docs/SKYACTIV.md) · [Roadmap](docs/ROADMAP.md) · [Collaudo](docs/TESTS.md)
+
+Versione di prova cumulativa con ECU Explorer, confronto odometro e letture del DPF. Installabile accanto alle precedenti con archivio separato. Per iniziare senza Bluetooth aprire **ECU → Mazda · DPF → Simula**. La compatibilità con il singolo veicolo è da verificare.
+
+## 2.4.1 ECU
 
 [Guida alla scheda ECU](docs/EXPLORER.md). La candidata Android ha un archivio separato da Drive. Testare prima il simulatore, poi HS-CAN a veicolo fermo.
 
-# Mazda OBD Lab · Drive 2.4.0
+## Drive 2.4.0
 [Versioni previste e stato](docs/ROADMAP.md) · [Test e firma](docs/TESTS.md) · [APK della build 61](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52170953559)
 
 Questa variante debug può essere installata accanto a Mazda OBD Lab 2.2.x. Ha un archivio distinto. Conserva la versione precedente ed esporta da lì i viaggi da analizzare. Le firme di debug possono variare a ogni build.

@@ -1,5 +1,9 @@
+## 2.4.2 · Sky-D (33)
+- Letture PCM sperimentali, confronto con il quadro, stima condizionale dell’intervallo DPF e simulazione a due soste. Registro JSON con riferimento manuale e misure calcolate. Confronto CSV offline limitato a segnali e unità riconosciuti.
+- Pacchetto di test indipendente .sky. Test Python superati. Test JVM e APK in CI. Verifica fisica ancora necessaria.
+
 ## 2.4.1 · ECU Explorer (32)
-- Sessione separata HS e MS, controllo velocità, letture UDS del software e degli stati DTC per modulo. Inventario Car Scanner, demo e archivio JSON locale. Test Python superati. Test Android in CI e riscontro sul veicolo da completare.
+- Sessione separata HS e MS, controllo velocità, letture UDS del software e degli stati DTC per modulo. Inventario Car Scanner, demo e archivio JSON locale. Test Python, 40 test JVM e compilazione superati nella [build 62](https://github.com/AntonioKZ/mazda-obd-lab/actions/runs/52173626280). Verificate firma v2 e manifest. Aperto il collaudo con auto e telefono.
 
 ## 2.4.0 · Drive (31)
 - Analisi locale di file CSV/JSON di Mazda OBD Lab. Grafici con cursore, scorrimento tra campioni con pedale D ≥ 80% e segnalibri. Mostra copertura, mancanze e pause senza unire intervalli oltre 15 secondi.
