@@ -69,7 +69,7 @@ class Elm(private val device: BluetoothDevice) : Closeable {
     @Synchronized
     fun query(command: String): String {
         check(ready && !closed) { "ELM327 disconnesso" }
-        require(!command.startsWith("AT") || command in setOf("ATI", "ATDP", "ATRV"))
+        require(!command.startsWith("AT") || command in setOf("ATI", "ATDP", "ATRV") || LiveDiesel.permitted(command))
         val probing = firstRequest && !command.startsWith("AT")
         val response = exchange(command, if (probing) 20 else 8)
         if (probing) firstRequest = false
@@ -77,7 +77,7 @@ class Elm(private val device: BluetoothDevice) : Closeable {
     }
 
     private fun exchange(command: String, seconds: Long): String {
-        require(Obd.allowed(command)) { "Comando non consentito" }
+        require(Obd.allowed(command) || LiveDiesel.permitted(command)) { "Comando non consentito" }
         return wire(command, seconds)
     }
 

@@ -26,11 +26,11 @@ private val mint = Color(0xFF67E6CE)
 private val quiet = Color(0xFFB7C7CF)
 private val panel = Color(0xFF17252E)
 private val primaryPanel = Color(0xFF1D3442)
-private val order = (listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x2F, 0x7A, 0x7C, 0xA6) + Obd.metrics.keys).distinct()
+private val order = (listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x0B, 0x2F, 0x7A, 0x7C, 0xA6) + Obd.metrics.keys).distinct()
 private val presets = linkedMapOf(
     "Guida" to listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x2F),
-    "Motore" to listOf(0x0C, 0x04, 0x49, 0x61, 0x62, 0x63, 0x23, 0x11, 0x0F, 0x5C),
-    "Diesel/DPF" to listOf(0x7A, 0x7C, 0x05, 0x5C, 0x23, 0x04, 0x62, 0x5E, 0x2F, 0xA6)
+    "Motore" to listOf(0x0C, 0x04, 0x49, 0x61, 0x62, 0x63, 0x23, 0x0B, 0x11, 0x0F, 0x5C),
+    "Diesel/DPF" to listOf(0x0B, 0x05, 0x5C, 0x23, 0x04, 0x62, 0x5E, 0x2F)
 )
 
 @Composable
@@ -41,7 +41,9 @@ fun Dashboard(
     source: String = "",
     periodMs: Long = 0L,
     benchmark: BenchmarkSummary = BenchmarkSummary(),
-    adapterVoltage: Double? = null
+    adapterVoltage: Double? = null,
+    dieselTimed: Map<Diesel, TimedValue> = emptyMap(),
+    dieselIssues: Map<Diesel, String> = emptyMap()
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("sky_d_cockpit_dashboard", 0) }
@@ -92,7 +94,14 @@ fun Dashboard(
         val visible = when (view) {
             "Preferiti" -> order.filter { it in selected }
             "Tutti" -> order
-            else -> presets.getValue(view)
+            else -> presets.getValue(view).filter { it != 0x0B || it in supported }
+        }
+        if (view == "Diesel/DPF") {
+            Text("DPF Mazda · PCM 7E0 → 7E8", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Lettura lenta ogni 20 s, sperimentale e in sola lettura. I PID standard DPF assenti non sono mostrati qui; restano in Tutti/RAW.",
+                style = MaterialTheme.typography.bodySmall, color = quiet)
+            DieselGrid(dieselTimed, dieselIssues, nowMs)
+            Text("Motore · supporto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         if (visible.isNotEmpty()) {
             Text("Strumenti principali", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -102,8 +111,56 @@ fun Dashboard(
             Text("Altri strumenti", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             InstrumentGrid(visible.drop(4), timedValues, supported, focus, nowMs, false)
         }
-        if (0x7A in visible || 0x7C in visible) Text("DPF · Pressione e temperatura da PID standard. Da sole non confermano una rigenerazione né il livello di fuliggine.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        if (view != "Diesel/DPF" && (0x7A in visible || 0x7C in visible)) Text("DPF · Pressione e temperatura da PID standard. Da sole non confermano una rigenerazione né il livello di fuliggine.", style = MaterialTheme.typography.bodySmall, color = quiet)
         if (0xA6 in visible) Text("Odometro · PID 01 A6 da confrontare con il quadro. La distanza del viaggio è separata.", style = MaterialTheme.typography.bodySmall, color = quiet)
+    }
+}
+
+@Composable
+private fun DieselGrid(timed: Map<Diesel, TimedValue>, issues: Map<Diesel, String>, nowMs: Long) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 304.dp * LocalDensity.current.fontScale) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (pair in LiveDiesel.channels.chunked(columns)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (channel in pair) DieselInstrument(channel, timed[channel], issues[channel], nowMs,
+                        Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DieselInstrument(channel: Diesel, timed: TimedValue?, issue: String?, nowMs: Long, modifier: Modifier) {
+    val value = timed?.value?.takeIf { it.isFinite() }
+    val age = timed?.ageMs(nowMs)
+    val stale = age != null && age > LiveDiesel.INTERVAL_MS + 5_000L
+    val accent = when {
+        timed?.quality == ValueQuality.ERROR -> Color(0xFFFF9E9E)
+        timed?.quality == ValueQuality.NO_DATA || timed?.quality == ValueQuality.INVALID || stale -> Color(0xFFFFCB86)
+        else -> mint
+    }
+    Surface(modifier, shape = RoundedCornerShape(18.dp), color = panel, contentColor = Color.White) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(channel.label, color = quiet, style = MaterialTheme.typography.labelLarge)
+            Text("Mazda ${channel.request}", color = quiet, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.weight(1f))
+            if (value != null) {
+                Text(String.format(Locale.ITALY, "%,.${channel.digits}f", value),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (channel == Diesel.ODO) 26.sp else 34.sp,
+                    lineHeight = 40.sp,
+                    color = if (stale) quiet else Color.White)
+                Text(channel.unit, color = accent, style = MaterialTheme.typography.labelLarge)
+                Text(timed?.qualityLabel(nowMs) ?: "in attesa", color = accent, style = MaterialTheme.typography.labelSmall)
+                if (!issue.isNullOrEmpty()) Text(issue, color = accent, style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text("—", fontSize = 26.sp, color = quiet)
+                Text(issue ?: timed?.qualityLabel(nowMs) ?: "In attesa della prima lettura lenta",
+                    color = accent, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

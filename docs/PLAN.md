@@ -1,3 +1,8 @@
+## Sky-D Cockpit 1.1.0 · Live Mazda DPF
+Obiettivo: portare in Live/registrazione viaggio i DID DPF Mazda già presenti nella sessione ECU (`22042C`, `22042D`, `22F47A`, `220432`, `220434`, `220380`, `22DD01`) senza scritture ECU, DTC clear o rigenerazioni. Batch lento ogni 20 secondi, header ELM temporaneo `7E0` con filtro `7E8`, ripristino standard sempre tentato e sessione fermata se il ripristino è incerto. Dashboard Diesel/DPF basata sui valori Mazda; schema viaggio 3 con colonne esplicite solo al batch fresco; RAW JSONL con fase `mazda_dpf_live`.
+
+Accettazione software: test JVM negativi su NO DATA, NRC, header errato, setup/trasporto/ripristino falliti; simulatore coerente; MAP `010B` solo se in bitmap; nessun EGT/turbo/EGR proprietario inventato e `22F469` fuori finché non documentato e confrontato fisicamente. Accettazione fisica ancora aperta: veicolo fermo, poi breve viaggio da passeggero, verifica che dopo ogni batch i PID standard riprendano e confronto scale con riferimento indipendente.
+
 ## 2.4.2 · Prova Mazda
 [Verifiche previste](SKYACTIV.md). Controllare scarto dell’odometro e ripetibilità a due soste sulla stessa vettura. Accettare ogni DID solo dopo il confronto con un riferimento. Preservare i canali CSV senza promuoverli automaticamente a misure proprie.
 

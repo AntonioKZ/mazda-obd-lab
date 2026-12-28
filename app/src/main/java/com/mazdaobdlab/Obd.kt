@@ -7,6 +7,7 @@ object Obd {
     val initCommands = listOf("ATZ", "ATE0", "ATL0", "ATS1", "ATH0", "ATTP0")
     val metrics = linkedMapOf(
         0x04 to ("Carico" to "%"),
+        0x0B to ("Pressione collettore MAP" to "kPa"),
         0x0F to ("Temperatura aspirazione" to "°C"),
         0x11 to ("Farfalla" to "%"),
         0x23 to ("Pressione rail" to "kPa"),
@@ -91,7 +92,7 @@ object Obd {
 
     fun decode(pid: Int, response: String): Double? {
         val n = when (pid) {
-            0x04, 0x05, 0x0D, 0x2F, 0x0F, 0x11, 0x33, 0x49, 0x4A, 0x5C, 0x61, 0x62 -> 1
+            0x04, 0x05, 0x0B, 0x0D, 0x2F, 0x0F, 0x11, 0x33, 0x49, 0x4A, 0x5C, 0x61, 0x62 -> 1
             0x0C, 0x5E, 0x23, 0x42, 0x63 -> 2
             0x7A -> 7
             0x7C -> 9
@@ -112,7 +113,7 @@ object Obd {
             0x04, 0x2F, 0x11, 0x49, 0x4A -> value * 100.0 / 255
             0x05, 0x0F, 0x5C -> value - 40.0
             0x23 -> value * 10.0
-            0x33, 0x63 -> value.toDouble()
+            0x0B, 0x33, 0x63 -> value.toDouble()
             0x42 -> value / 1000.0
             0x61, 0x62 -> value - 125.0
             0x0D -> value.toDouble()

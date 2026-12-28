@@ -1,6 +1,8 @@
-# Sky-D Cockpit · 1.0.0
+# Sky-D Cockpit · 1.1.0
 
 Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.
+
+Novità 1.1.0: Live legge anche i DID Mazda DPF `22042C`, `22042D`, `22F47A`, `220432`, `220434`, `220380` e `22DD01` in sola lettura, con batch lento ogni 20 secondi, commutazione temporanea header ELM `7E0`/`ATCRA7E8` e ripristino sicuro della modalità standard. Dashboard Diesel/DPF mostra questi valori Mazda invece dei PID standard assenti; schema viaggio 3 con colonne Mazda esplicite scritte solo al batch fresco. `010B` MAP è usato solo se dichiarato dalla bitmap. Nessun DID EGT/turbo/EGR proprietario è inventato e `22F469` resta fuori senza documentazione payload e confronto fisico. Simulatore e test non sostituiscono la prova su veicolo.
 
 Novità 1.0.0: preset Guida/Motore/Diesel-DPF/Preferiti/Tutti con Guida iniziale, strumenti principali più grandi, ultimo valore conservato tra cicli con età e qualità (fresco, vecchio, NO DATA, errore, non valido), barra collegamento con ciclo/Hz/richieste/NO DATA/errori/tensione adattatore ATRV, pressione rail in bar in dashboard e schermo acceso durante Live. Collaudo fisico su telefono e auto ancora da eseguire; simulatore e CI non equivalgono alla prova sul veicolo.
 

@@ -56,6 +56,7 @@ class PowertrainTest {
         assertTrue(requests.all { Obd.allowed(Obd.command(it)) })
         assertEquals(listOf(0x0C), ScanPlan(setOf(0x0C), true).cycle(3))
         assertEquals(columns.size, columns.toSet().size)
-        assertEquals("01A6", columns[25])
+        assertEquals("010B", columns[8])
+        assertEquals("01A6", columns[26])
     }
 }

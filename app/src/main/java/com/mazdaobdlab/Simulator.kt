@@ -8,14 +8,47 @@ import kotlin.math.sin
 /** Offline ECU fixture. The 60 s speed cycle averages 54 km/h. */
 class Simulator(private val extended: Boolean = false, private val nanos: () -> Long = System::nanoTime) {
     private val start = nanos()
+    private var mazdaHeader = false
+    private var mazdaFilter = false
 
     fun query(command: String): String {
-        require(Obd.allowed(command)) { "Comando non consentito" }
+        require(Obd.allowed(command) || LiveDiesel.permitted(command)) { "Comando non consentito" }
         val seconds = (nanos() - start) / 1e9
         val omega = Math.PI / 30
         val wave = sin(omega * seconds)
         val speed = 54 + 36 * wave
         val km = (54 * seconds + 36 * (1 - cos(omega * seconds)) / omega) / 3600
+
+        if (command in LiveDiesel.setupCommands || command in LiveDiesel.restoreCommands) {
+            when (command) {
+                "ATSH7E0" -> mazdaHeader = true
+                "ATCRA7E8" -> mazdaFilter = true
+                "ATAR" -> mazdaFilter = false
+                "ATSH7DF" -> mazdaHeader = false
+            }
+            return "OK"
+        }
+        if (LiveDiesel.channels.any { it.request == command }) {
+            if (!extended || !mazdaHeader || !mazdaFilter) return "NO DATA"
+            val loadNow = 40 + 28 * wave
+            val payload = when (command) {
+                Diesel.PM.request -> hex(1800 + 8 * loadNow, 4)
+                Diesel.PM_GEN.request -> hex(2200 + 8 * loadNow, 4)
+                Diesel.PRESSURE.request -> "01" + hex(80 + 2 * loadNow, 4) + "00000000"
+                Diesel.COUNT.request -> "0140"
+                Diesel.DISTANCE.request -> "00018000"
+                Diesel.FLAG.request -> "00"
+                Diesel.ODO.request -> hex(100000 + km, 6)
+                else -> return "NO DATA"
+            }
+            val data = "62" + command.drop(2) + payload.replace(" ", "")
+            val count = data.length / 2
+            return if (count <= 7) "7E8 0$count $data"
+                else "7E8 %04X ".format(Locale.ROOT, 0x1000 + count) + data.take(12) +
+                    data.drop(12).chunked(14).mapIndexed { i, part ->
+                        "\r7E8 %02X $part".format(Locale.ROOT, 0x20 + (i + 1) % 16)
+                    }.joinToString("")
+        }
 
         if (extended) {
             val load = 40 + 28 * wave
@@ -25,6 +58,8 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
             val position = hex(load * 2, 2)
             val egr = hex(100 - load, 2)
             when (command) {
+                "0100" -> return "41 00 18 38 00 01"
+                "010B" -> return "41 0B " + hex(100 + load, 2)
                 "0120" -> return "41 20 20 02 00 01"
                 "0140" -> return "41 40 40 80 00 05"
                 "0160" -> return "41 60 E4 89 81 51"

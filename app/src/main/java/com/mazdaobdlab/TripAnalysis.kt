@@ -28,7 +28,7 @@ internal data class TripAnalysis(
 
     companion object {
         val index = (Obd.metrics.keys.sorted().map(Obd::command) +
-            Powertrain.signals.map { it.key } + "event_ms").withIndex().associate { it.value to it.index }
+            Powertrain.signals.map { it.key } + LiveDiesel.columns + "event_ms").withIndex().associate { it.value to it.index }
         private const val maxBytes = 8 * 1024 * 1024
         private const val maxRows = 20000
 
@@ -102,7 +102,7 @@ internal data class TripAnalysis(
                     require(reader.nextClean() == '{')
                     reader.back()
                     val obj = reader.nextValue() as JSONObject
-                    require(obj.length() <= 100)
+                    require(obj.length() <= 120)
                     keys.addAll(obj.keys().asSequence().filter { it in index })
                     append(obj.getString("source"), obj.get("elapsed_ms").toString().toLong()) { key ->
                         if (obj.isNull(key)) null else obj.get(key).toString()
@@ -119,7 +119,7 @@ internal data class TripAnalysis(
                 val head = lines.next()
                 require(head.length <= 8192)
                 val header = head.split(',').map { it.trim() }
-                require(header.size <= 100 && header.size == header.distinct().size)
+                require(header.size <= 120 && header.size == header.distinct().size)
                 val pos = header.withIndex().associate { it.value to it.index }
                 keys.addAll(header.filter { it in index })
                 for (line in lines) {

@@ -28,7 +28,7 @@ import java.time.format.DateTimeFormatter
 
 internal val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "longitude", "accuracy_m") +
     Obd.metrics.keys.sorted().map { Obd.command(it) } +
-    listOf("schema_version", "session_utc_ms", "focus", "event_ms") + Powertrain.signals.map { it.key }
+    listOf("schema_version", "session_utc_ms", "focus", "event_ms") + Powertrain.signals.map { it.key } + LiveDiesel.columns
 
 // Only numeric values and fixed source tokens are written. No free text in CSV.
 internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
@@ -66,7 +66,9 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
 @SuppressLint("MissingPermission")
 @Composable
 fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
-          sessionStamp: Long, focus: Boolean, visible: Boolean) {
+          sessionStamp: Long, focus: Boolean, visible: Boolean,
+          dieselFresh: Map<Diesel, Double> = emptyMap(), dieselFreshTick: Long = 0L,
+          dieselPollOk: Boolean = false) {
     val context = LocalContext.current
     val folder = remember { File(context.noBackupFilesDir, "trips") }
     val lock = remember { Mutex() }
@@ -136,9 +138,13 @@ fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, 
             gps && source == "OBD" && (tick - it.elapsedRealtimeNanos / 1000000) in 0L..5000L
         }
         val at = marker?.takeIf { it <= tick - start }
+        val dieselNow = dieselFreshTick == tick && tick != 0L
         val fields = listOf(System.currentTimeMillis(), tick - start, source, point?.latitude,
             point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] } +
-            listOf(2, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] }
+            listOf(3, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] } +
+            LiveDiesel.channels.map { if (dieselNow) dieselFresh[it] else null } +
+            listOf(if (dieselNow) if (dieselPollOk) 1 else 0 else null,
+                if (dieselNow) dieselFresh.size else null)
         try {
             withContext(Dispatchers.IO) {
                 lock.withLock {

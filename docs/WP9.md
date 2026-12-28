@@ -14,3 +14,6 @@ Conserva in testa le 26 colonne della serie 2.2 e il formato JSON a oggetti per 
 
 ### Riapertura 2.4
 Il lettore locale usa nomi delle colonne e accetta solo sorgenti OBD o SIM omogenee. Si limita a 20.000 campioni e 8 Mi caratteri per export dell’app. Le coordinate non fanno parte del modello di analisi. Intervalli non positivi respinti, oltre 15 s esclusi dalle aree. Le stime di chilometri e litri hanno ciascuna la propria base temporale, i L/100 km usano solo le coppie complete e almeno 100 m. La copertura è il tempo con entrambe le letture agli estremi diviso per il tempo fra primo e ultimo campione. Una soglia del pedale è solo un filtro di navigazione. Non ci sono aggiornamenti di odometro né scritture ECU.
+
+## Esportazione schema 3 · Sky-D Cockpit 1.1.0
+Aggiunge `010B` tra le metriche Mode 01 quando dichiarato e, in coda, le colonne Mazda esplicite `mazda_pm_acc_g_l`, `mazda_pm_gen_g_l`, `mazda_dpf_dp_kpa`, `mazda_regen_count`, `mazda_regen_distance_km`, `mazda_regen_flag`, `mazda_pcm_odometer_km`, `mazda_dpf_poll_ok`, `mazda_dpf_values_count`. Le colonne Mazda sono valorizzate solo nella riga del batch lento fresco; nelle altre righe restano vuote/null. Importare sempre per nome colonna, non per posizione. Gli schemi storici restano leggibili dal loro header.

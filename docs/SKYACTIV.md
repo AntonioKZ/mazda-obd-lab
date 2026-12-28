@@ -1,4 +1,4 @@
-# Mazda · DPF nella 2.4.2
+# Mazda · DPF in Sky-D Cockpit 1.1.0
 
 Questa build include ECU Explorer, il lettore viaggi Drive e una sessione sperimentale supplementare. Le formule di famiglia richiedono verifica sul singolo 1.8. Nessuna calibrazione automatica. Il pacchetto Android di prova com.mazdaobdlab.sky può coesistere con .ecu e .drive. Ogni app ha i suoi file privati. Esportare i viaggi da quella originale per riaprirli in Viaggi.
 
@@ -18,7 +18,11 @@ Parcheggiare in sicurezza. Lasciare il veicolo in sosta e chiudere le altre appl
 
 ## Canali sperimentali
 
-Il trasporto descritto in [EXPLORER.md](EXPLORER.md) richiede sempre 7E0 → 7E8, quindi risposta 62 e due byte DID identici alla richiesta. I byte seguenti sono A, B, C e D. Interi big endian. I dati interamente FF vengono lasciati senza valore per prudenza. I servizi di questa scheda sono esclusi da Live.
+Il trasporto descritto in [EXPLORER.md](EXPLORER.md) richiede sempre 7E0 → 7E8, quindi risposta 62 e due byte DID identici alla richiesta. I byte seguenti sono A, B, C e D. Interi big endian. I dati interamente FF vengono lasciati senza valore per prudenza.
+
+Dalla 1.1.0 un sottoinsieme è anche in Live, in sola lettura e a cadenza lenta di 20 secondi: `22042C`, `22042D`, `22F47A`, `220432`, `220434`, `220380`, `22DD01`. La sequenza ELM è `ATH1`, `ATD0`, `ATSH7E0`, `ATCRA7E8`, DID fissi, poi ripristino sempre tentato `ATAR`, `ATSH7DF`, `ATH0`, `ATD1`. `22042B` PM_ACC_DSD e `220435` OIL_DIL_CNT restano solo nella sessione ECU a veicolo fermo. Lo schema viaggio 3 scrive le colonne Mazda esplicite solo nella riga del batch fresco, con `mazda_dpf_poll_ok` e conteggio valori; le righe successive restano vuote finché non arriva un nuovo batch.
+
+`22F469` EGR non è incluso: le fonti aperte non bastano a documentare in modo affidabile layout, scala e canali per questa CX-3 1.8, e manca il confronto fisico a veicolo fermo. Lo stesso vale per eventuali DID EGT/turbo proprietari: non vengono inventati.
 
 | Richiesta | Misura | Byte e calcolo | Fonti |
 |---|---|---|---|

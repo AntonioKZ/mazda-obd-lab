@@ -50,6 +50,11 @@ class MainActivity : ComponentActivity() {
         var adapterVoltage by remember { mutableStateOf<Double?>(null) }
         var supported by remember { mutableStateOf(emptySet<Int>()) }
         var signals by remember { mutableStateOf(emptyMap<String, Double>()) }
+        var dieselTimed by remember { mutableStateOf(emptyMap<Diesel, TimedValue>()) }
+        var dieselIssues by remember { mutableStateOf(emptyMap<Diesel, String>()) }
+        var dieselFresh by remember { mutableStateOf(emptyMap<Diesel, Double>()) }
+        var dieselFreshTick by remember { mutableLongStateOf(0L) }
+        var dieselPollOk by remember { mutableStateOf(false) }
         var detail by remember { mutableStateOf(emptyMap<Int, String>()) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var focus by rememberSaveable { mutableStateOf(false) }
@@ -100,6 +105,11 @@ class MainActivity : ComponentActivity() {
             adapterVoltage = null
             supported = emptySet()
             signals = emptyMap()
+            dieselTimed = emptyMap()
+            dieselIssues = emptyMap()
+            dieselFresh = emptyMap()
+            dieselFreshTick = 0L
+            dieselPollOk = false
             detail = emptyMap()
             period = 0
             tick = 0
@@ -155,7 +165,7 @@ class MainActivity : ComponentActivity() {
                 fun record(raw: String?, error: String?) {
                     val latency = SystemClock.elapsedRealtime() - start
                     if (cmd.startsWith("01") && cmd.length == 4) measured = measured.add(latency, raw, error)
-                    if (log.length() < 20_000_000L) log.appendText(rawRow().put("elapsed_ms", start).put("latency_ms", latency).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).toString()+"\n")
+                    if (log.length() < 20_000_000L) log.appendText(rawRow().put("elapsed_ms", start).put("latency_ms", latency).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).also { if (LiveDiesel.permitted(cmd)) it.put("phase", "mazda_dpf_live") }.toString()+"\n")
                 }
                 val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
                 record(raw, null)
@@ -183,6 +193,7 @@ class MainActivity : ComponentActivity() {
                     status = "Scansione • ${ids.size} PID"
                     val plan = ScanPlan(ids, fast)
                     var cycle = 0
+                    var nextDieselAt = 0L
                     while (isActive) {
                         if (request) {
                             dtc = withContext(Dispatchers.IO) {
@@ -213,7 +224,39 @@ class MainActivity : ComponentActivity() {
                                     details[id] = reading.detail
                                 }
                             }
-                            listOf<Any>(basic, timed.toMap(), advanced, details)
+                            var dieselNext = dieselTimed
+                            var dieselIssueNext = dieselIssues
+                            var fresh = emptyMap<Diesel, Double>()
+                            var polled = false
+                            var pollOk = false
+                            var restoreIssue = ""
+                            val dieselNow = SystemClock.elapsedRealtime()
+                            if (dieselNow >= nextDieselAt) {
+                                polled = true
+                                nextDieselAt = dieselNow + LiveDiesel.INTERVAL_MS
+                                val batchDiesel = try {
+                                    LiveDiesel.poll(query)
+                                } catch (e: LiveDiesel.RestoreException) {
+                                    restoreIssue = e.message ?: "Ripristino non confermato"
+                                    e.batch
+                                }
+                                pollOk = batchDiesel.restoreOk
+                                fresh = batchDiesel.freshValues
+                                val timedDiesel = dieselTimed.toMutableMap()
+                                val issues = dieselIssues.toMutableMap()
+                                for (reading in batchDiesel.readings) {
+                                    timedDiesel[reading.channel] = TimedValue.merge(
+                                        timedDiesel[reading.channel], reading.value,
+                                        reading.raw.ifEmpty { reading.issue }, SystemClock.elapsedRealtime()
+                                    )
+                                    if (reading.issue.isEmpty()) issues.remove(reading.channel)
+                                    else issues[reading.channel] = reading.issue
+                                }
+                                dieselNext = timedDiesel.toMap()
+                                dieselIssueNext = issues.toMap()
+                            }
+                            listOf<Any>(basic, timed.toMap(), advanced, details, dieselNext,
+                                dieselIssueNext, fresh, polled, pollOk, restoreIssue)
                         }
                         @Suppress("UNCHECKED_CAST")
                         values = batch[0] as Map<Int, Double>
@@ -223,9 +266,19 @@ class MainActivity : ComponentActivity() {
                         signals = batch[2] as Map<String, Double>
                         @Suppress("UNCHECKED_CAST")
                         detail = batch[3] as Map<Int, String>
+                        @Suppress("UNCHECKED_CAST")
+                        dieselTimed = batch[4] as Map<Diesel, TimedValue>
+                        @Suppress("UNCHECKED_CAST")
+                        dieselIssues = batch[5] as Map<Diesel, String>
+                        @Suppress("UNCHECKED_CAST")
+                        dieselFresh = batch[6] as Map<Diesel, Double>
+                        dieselPollOk = batch[8] as Boolean
                         observations = stats.toMap()
                         benchmark = measured
                         val now = SystemClock.elapsedRealtime()
+                        dieselFreshTick = if (batch[7] as Boolean) now else 0L
+                        val restoreIssue = batch[9] as String
+                        if (restoreIssue.isNotEmpty()) throw IllegalStateException(restoreIssue)
                         if (tick != 0L) period = now - tick
                         tick = now
                         delay(if (elm == null) 1000L else plan.delayMs)
@@ -286,10 +339,10 @@ class MainActivity : ComponentActivity() {
                     if (session == null) WorkshopPanel()
                     else Text("Termina il viaggio e disconnetti Live per accedere alle letture ECU.")
                 }
-                if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage)
+                if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage, dieselTimed, dieselIssues)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
                 if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
-                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2)
+                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk)
                 if (tab == 4 && supported.isNotEmpty()) {
                     val filtered = PidCatalog.filter(supported, category)
                     Box {

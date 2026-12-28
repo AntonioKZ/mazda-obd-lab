@@ -1,5 +1,13 @@
 # Sky-D Cockpit
 
+## 1.1.0 (2)
+- Live integra in sola lettura i DID Mazda DPF già documentati per la sessione ECU: `22042C` PM_ACC, `22042D` PM_GEN, `22F47A` Δp DPF, `220432` contatore rigenerazioni, `220434` distanza dall'ultima rigenerazione, `220380` flag e `22DD01` odometro PCM. Batch lento ogni 20 secondi, separato dai PID Mode 01 veloci.
+- Commutazione ELM temporanea `ATH1`/`ATD0`/`ATSH7E0`/`ATCRA7E8`, risposte validate su header `7E8`, poi ripristino sempre tentato con `ATAR`/`ATSH7DF`/`ATH0`/`ATD1`. NO DATA, risposta negativa UDS e header errato restano valori mancanti; se il ripristino non è confermato la sessione si ferma invece di continuare con indirizzamento incerto. Ogni comando/risposta/errore/latenza resta nel RAW JSONL con fase `mazda_dpf_live`.
+- Dashboard Diesel/DPF mostra le card Mazda invece dei PID standard DPF assenti; i PID standard restano in Tutti/RAW per diagnostica. Ultimo valore, età, qualità e motivo dell'assenza restano visibili.
+- Schema viaggio 3 con colonne esplicite `mazda_pm_acc_g_l`, `mazda_pm_gen_g_l`, `mazda_dpf_dp_kpa`, `mazda_regen_count`, `mazda_regen_distance_km`, `mazda_regen_flag`, `mazda_pcm_odometer_km`, `mazda_dpf_poll_ok` e `mazda_dpf_values_count`. I valori Mazda sono scritti solo nella riga del batch fresco, non ripetuti come se fossero nuovi.
+- Aggiunto `010B` MAP in kPa solo quando dichiarato dalla bitmap Mode 01. Nessun DID proprietario EGT/turbo/EGR inventato; `22F469` EGR resta fuori finché layout payload e confronto a veicolo fermo non lo documentano.
+- Simulatore coerente con indirizzamento Mazda e MAP; test JVM mirati inclusi NO DATA, NRC, header errato, setup fallito, errore trasporto e ripristino fallito. Simulazione/CI non equivalgono alla prova fisica su CX-3 e V-Linker, ancora necessaria.
+
 ## 1.0.0 (1)
 - Nuova app distinta da Mazda OBD Lab 2.4.2: nome Sky-D Cockpit, package `com.antonio.skydcockpit`, installabile accanto alle versioni precedenti con archivio separato.
 - Dashboard: preset Guida (iniziale), Motore, Diesel/DPF, Preferiti e Tutti; primi quattro strumenti in evidenza.

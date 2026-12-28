@@ -1,3 +1,8 @@
+## Sky-D Cockpit 1.1.0 · Live Mazda DPF
+Test JVM mirati aggiunti in `LiveDieselTest`: whitelist esatta dei sette DID Live e rifiuto di `22042B`, `220435`, `22F469`, scritture e header arbitrari; sequenza setup → DID → ripristino; NO DATA, risposta negativa UDS NRC e header `7E9` come valori mancanti; setup non confermato senza invio DID; errore di trasporto con ripristino tentato e rilancio; ripristino fallito con letture conservate nell'eccezione e tutti i comandi di restore tentati; simulatore che richiede indirizzamento `7E0`/`7E8` e poi ripristina il polling standard; MAP `010B` solo con bitmap che lo dichiara; analisi schema viaggio 3 con colonne Mazda e righe senza batch vuote.
+
+Stato build/APK da aggiornare dopo CI sul branch `sky-d-cockpit`. Simulazione e CI verificano protocollo software e regressioni, non la compatibilità fisica: resta necessaria prova a veicolo fermo e poi breve viaggio da passeggero con V-Linker, confronto RAW e, se possibile, strumento di riferimento per scale PM/distanza/flag.
+
 ## 2.4.2 · Sky-D
 Sei prove aggiunte su decodifica, formati errati, liste di richieste e velocità, condizioni per la stima dell’intervallo, due formati CSV. Verifiche su veicolo e telefono aperte. Seguire [procedura e limiti](SKYACTIV.md).
 

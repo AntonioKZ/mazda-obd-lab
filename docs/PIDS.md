@@ -7,6 +7,7 @@ Nessuna misura è stata validata sul veicolo. Le voci standard sono riferimenti 
 | 0100…01E0, passo 20 hex | 4 | supporto PID | bit 31 = base+1, bit 0 = pagina successiva | standard |
 | 0104 | 1 | carico % | 100 A / 255 | standard |
 | 0105 | 1 | refrigerante °C | A − 40 | standard |
+| 010B | 1 | pressione assoluta collettore MAP kPa | A | standard, solo se dichiarato dalla bitmap |
 | 010C | 2 | giri/min | (256 A + B) / 4 | standard |
 | 010D | 1 | velocità km/h | A | standard |
 | 012F | 1 | livello carburante % | 100 A / 255 | standard |
@@ -15,7 +16,8 @@ Nessuna misura è stata validata sul veicolo. Le voci standard sono riferimenti 
 | 017C | 9 | temperatura DPF °C | se A bit 0, (256 B + C) / 10 − 40 | sperimentale |
 | 01A6 | 4 | odometro km | uint32(ABCD) / 10, escluso FFFFFFFF | standard |
 | 03, 07, 0A | variabile | DTC memorizzati, pendenti, permanenti | prefissi 43, 47, 4A e coppie di byte, conteggio CAN se presente | standard |
-| 22DD01, 22042B/C/D, 220432/34/35, 220380, 22F47A | variabile | sessione Mazda · DPF | [formule e fonti](SKYACTIV.md) | sperimentali solo in ECU, esclusi da Live |
+| 22042C, 22042D, 22F47A, 220432, 220434, 220380, 22DD01 | variabile | DPF Mazda in Live lenta e sessione ECU | [formule e fonti](SKYACTIV.md) | sperimentali, sola lettura, da confermare sul veicolo |
+| 22042B, 220435 | variabile | PM_ACC_DSD, OIL_DIL_CNT | [formule e fonti](SKYACTIV.md) | solo sessione ECU a veicolo fermo, esclusi da Live |
 
 La scansione aggrega le maschere di più centraline. Con intestazioni disattivate non identifica il modulo sorgente. Valori discordanti per lo stesso PID restano indisponibili. Un PID annunciato va confermato con una risposta valida. Un odometro mancante resta sconosciuto. Le distanze da cancellazione guasti o con spia accesa non rappresentano il totale.
 
@@ -44,4 +46,9 @@ Riferimento tecnico [SAE J1979, maggio 2007, allegato B](https://www.autonerdz.c
 Per 70 e 71 si scartano i dati A se il bit 2 è attivo e i bit 0–1 del byte di stato valgono 11 binario. Nessuna sottrazione di pressione atmosferica o sostituzione di 6D con 23. Gli scarti percentuali sono in punti. Nessuna inferenza automatica di avaria.
 
 ## Sessioni ECU dal 2.4.1
-Comandi, indirizzi documentati e condizioni di arresto in [ECU Explorer](EXPLORER.md). Il percorso Live non espone l’invio UDS.
+Comandi, indirizzi documentati e condizioni di arresto in [ECU Explorer](EXPLORER.md).
+
+## Live Mazda DPF dalla 1.1.0
+Live non espone invio UDS libero. Ogni 20 secondi esegue solo il batch fisso `22042C`, `22042D`, `22F47A`, `220432`, `220434`, `220380`, `22DD01` dopo `ATH1`, `ATD0`, `ATSH7E0`, `ATCRA7E8`; valida header `7E8`, servizio `62` e DID eco. Poi tenta sempre `ATAR`, `ATSH7DF`, `ATH0`, `ATD1`. NO DATA, NRC e header errato sono dati mancanti, non zero. Se setup o ripristino non sono confermati, il batch non viene promosso a misura affidabile e, in caso di ripristino incerto, la sessione Live si ferma. RAW JSONL conserva comandi, risposte, errori e latenze con fase `mazda_dpf_live`.
+
+`010B` MAP è standard e viene interrogato solo se la bitmap lo dichiara; non implica turbo comandato/rilevato. Nessun DID proprietario EGT/turbo è stato trovato con evidenza sufficiente. Anche `22F469` EGR resta fuori da Live: mancano layout payload documentato per questa CX-3 e confronto a veicolo fermo con strumento di riferimento, quindi promuoverlo sarebbe un'ipotesi non verificata.

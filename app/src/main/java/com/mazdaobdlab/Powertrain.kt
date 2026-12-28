@@ -63,7 +63,7 @@ internal object Powertrain {
 /** Regular scan or reduced request list. Only use PIDs advertised in the bitmap. */
 internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
     private val priority = listOf(0x0C, 0x0D, 0x49, 0x61, 0x62, 0x70, 0x71, 0x6D,
-        0x23, 0x66, 0x5E, 0x42)
+        0x23, 0x66, 0x5E, 0x42, 0x0B)
     private val known = Obd.metrics.keys + Powertrain.groups.keys
     val each = (if (focus) priority else known.toList()).filter { it in supported }
     private val rotating = (supported - each.toSet()).sorted()
