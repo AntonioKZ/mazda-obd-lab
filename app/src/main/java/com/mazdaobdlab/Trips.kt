@@ -65,7 +65,7 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
 
 @SuppressLint("MissingPermission")
 @Composable
-fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
+internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
           sessionStamp: Long, focus: Boolean, visible: Boolean,
           dieselFresh: Map<Diesel, Double> = emptyMap(), dieselFreshTick: Long = 0L,
           dieselPollOk: Boolean = false) {

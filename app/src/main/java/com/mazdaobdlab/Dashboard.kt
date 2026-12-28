@@ -34,7 +34,7 @@ private val presets = linkedMapOf(
 )
 
 @Composable
-fun Dashboard(
+internal fun Dashboard(
     timedValues: Map<Int, TimedValue>,
     supported: Set<Int>,
     focus: Boolean = false,

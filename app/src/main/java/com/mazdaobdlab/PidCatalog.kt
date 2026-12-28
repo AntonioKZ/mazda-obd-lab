@@ -13,6 +13,7 @@ object PidCatalog {
         0x61 to PidInfo("Motore e coppia", "Coppia richiesta"),
         0x62 to PidInfo("Motore e coppia", "Coppia effettiva stimata"),
         0x63 to PidInfo("Motore e coppia", "Coppia di riferimento"),
+        0x0B to PidInfo("Turbo e aspirazione", "Pressione assoluta collettore MAP"),
         0x11 to PidInfo("Turbo e aspirazione", "Posizione farfalla"),
         0x33 to PidInfo("Turbo e aspirazione", "Pressione atmosferica"),
         0x45 to PidInfo("Turbo e aspirazione", "Posizione relativa farfalla"),
