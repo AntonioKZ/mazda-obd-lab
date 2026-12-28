@@ -77,7 +77,9 @@ class SimulatorTest {
 
     @Test fun onlyWhitelistedSingleRequestsPass() {
         Obd.initCommands.forEach { assertTrue(Obd.allowed(it)) }
-        for (bad in listOf("", "04", "08", "2E0000", "ATSH7E0", "010D\r04", "03\n", "010D;04")) {
+        assertTrue(LiveDiesel.permitted("ATSH7E0"))
+        assertFalse(Obd.allowed("ATSH7E0"))
+        for (bad in listOf("", "04", "08", "2E0000", "ATSH720", "22042B", "22F469", "010D\r04", "03\n", "010D;04")) {
             assertFalse(bad, Obd.allowed(bad))
             assertThrows(IllegalArgumentException::class.java) { sim.query(bad) }
         }
