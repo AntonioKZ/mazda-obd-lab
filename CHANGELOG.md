@@ -6,6 +6,7 @@
 - Registrazione viaggio preservata entrando/uscendo dal fullscreen tramite `movableContentOf`; dialoghi export duplicato/procedura incompleta disponibili anche in fullscreen.
 
 # Sky-D Cockpit
+- Test locali: 95 JVM + 5 Python superati; CI GitHub build 81 su commit `1f00796` riuscita. APK stessa firma 1.5.2, audit classi/packaging superato; prova HONOR resta il verdetto finale.
 
 ## 1.5.2 (11)
 - Sessione 2048: viaggio a segmenti con ripresa automatica dopo disconnessione/cambio sorgente/background se registrazione armata, `trip_stopped` con motivo/campioni/segmento, schema viaggio 6 con `segment_index`; export genera solo tratti snapshot mancanti senza duplicati e manifest/riepilogo dichiarano copertura, distanze, segmenti e `trip_source`.
