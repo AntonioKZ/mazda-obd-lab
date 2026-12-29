@@ -52,7 +52,7 @@ class InspectionTest {
     @Test fun simulatorBothBusesAndArchive() {
         for (kind in listOf(CheckKind.HS, CheckKind.MS)) {
             val result = mutableListOf<ScanRow>()
-            Inspection.run(kind, ScanDemo()::send) { result.add(it) }
+            Inspection.run(kind, ScanDemo()::send, record = { result.add(it) })
             val decoded = readScan(Scan(kind, "SIM", 15L, result).json().toString())
             assertEquals(result, decoded.rows)
             assertEquals(Inspection.plan(kind), result.map { it.step }.filter { it.request != Inspection.SPEED })

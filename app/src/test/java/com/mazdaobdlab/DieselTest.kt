@@ -6,7 +6,7 @@ import org.junit.Test
 class DieselTest {
     private fun demo(): Scan {
         val rows = mutableListOf<ScanRow>()
-        Inspection.run(CheckKind.MAZDA, ScanDemo()::send) { rows.add(it) }
+        Inspection.run(CheckKind.MAZDA, ScanDemo()::send, record = { rows.add(it) })
         return Scan(CheckKind.MAZDA, "SIM", 100, rows, dashKm = 100000)
     }
 
@@ -100,7 +100,7 @@ class DieselTest {
         val next = replace(replace(replace(old, Diesel.ODO, "018768"), Diesel.COUNT, "0141"),
             Diesel.DISTANCE, "00008000").copy(time = 200L, dashKm = 100200)
         val simulated = mutableListOf<ScanRow>()
-        Inspection.run(CheckKind.MAZDA, ScanDemo(true)::send) { simulated.add(it) }
+        Inspection.run(CheckKind.MAZDA, ScanDemo(true)::send, record = { simulated.add(it) })
         assertEquals(300.0, compareDiesel(old, next.copy(rows = simulated))!!.interval!!, 0.0)
         val diff = compareDiesel(old, next)!!
         assertEquals(200.0, diff.km, 0.0)

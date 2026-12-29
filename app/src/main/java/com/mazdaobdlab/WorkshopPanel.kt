@@ -41,11 +41,12 @@ private fun archive(dir: File, scan: Scan): File {
 
 @SuppressLint("MissingPermission")
 @Composable
-internal fun WorkshopPanel() {
+internal fun WorkshopPanel(onScanCompleted: (Scan) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dir = remember { File(context.noBackupFilesDir, "inspections") }
-    var mode by remember { mutableStateOf(CheckKind.MAZDA) }
+    var mode by remember { mutableStateOf(CheckKind.ALL) }
+    var station by remember { mutableStateOf(Station.ENGINE) }
     var job by remember { mutableStateOf<Job?>(null) }
     var channel by remember { mutableStateOf<Elm?>(null) }
     var devices by remember { mutableStateOf(emptyList<Pair<String, BluetoothDevice>>()) }
@@ -106,6 +107,7 @@ internal fun WorkshopPanel() {
     fun start(device: BluetoothDevice?, nextStop: Boolean = false) {
         if (job != null || (device != null && !parked)) return
         val kind = mode
+        val selectedStation = if (kind == CheckKind.SINGLE) station else null
         AppSessionLog.log(if (device == null) "ecu_simulator_start_requested" else "ecu_bluetooth_connect_requested",
             if (device == null) mapOf("kind" to kind.name, "source" to "SIM")
             else mapOf("kind" to kind.name, "device" to LogRedaction.maskDevice(device.name, device.address)))
@@ -144,8 +146,8 @@ internal fun WorkshopPanel() {
                                     "kind" to kind.name, "command" to cmd, "raw" to reply, "error" to null))
                             }
                             coroutine.ensureActive()
-                            elm.inspect(kind, collect)
-                        } else Inspection.run(kind, ScanDemo(nextStop)::send, collect)
+                            elm.inspect(kind, collect, selectedStation)
+                        } else Inspection.run(kind, ScanDemo(nextStop)::send, collect, selectedStation)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -153,9 +155,10 @@ internal fun WorkshopPanel() {
                             else "Collegamento interrotto o timeout"
                     } finally { elm?.close() }
                     coroutine.ensureActive()
-                    Scan(kind, origin, time, rows, note)
+                    Scan(kind, origin, time, rows, note, station = selectedStation)
                 }
                 scan = result
+                onScanCompleted(result)
                 AppSessionLog.log("ecu_completed", mapOf("kind" to result.kind.name, "source" to result.origin,
                     "rows" to result.rows.size, "note" to result.note))
                 status = if (result.note.isEmpty()) "Lettura conclusa · $origin" else "Lettura parziale o non riuscita"
@@ -196,10 +199,22 @@ internal fun WorkshopPanel() {
                     }, { Text(kind.title) })
                 }
             }
+            if (mode == CheckKind.SINGLE) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Station.entries.forEach { item ->
+                        FilterChip(station == item, { station = item; devices = emptyList(); parked = false },
+                            { Text("${item.nameIt} · ${item.caption}") })
+                    }
+                }
+                Text("EPB e multimedia CMU: noti da Car Scanner, indirizzo non accertato (known_not_addressed). Non vengono interrogati.", color = amber)
+            }
             Text(when (mode) {
-                CheckKind.MAZDA -> "Prova sperimentale · odometro PCM, DPF e contatori. Verifica prima i km con il quadro."
-                CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS. EPB e multimedia CMU sono noti da Car Scanner ma NON indirizzati: indirizzo non accertato, nessuna scansione arbitraria."
-                CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53. EPB/CMU non indirizzati finché non accertati."
+                CheckKind.PCM -> "Solo motore 7E0→7E8: software/boot/ricambio, DTC e DPF Mazda. Sola lettura."
+                CheckKind.MAZDA -> "Solo DPF/odometro PCM. Verifica prima i km con il quadro."
+                CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS. EPB/CMU non indirizzati."
+                CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53."
+                CheckKind.SINGLE -> "Una centralina candidata alla volta: identificazione F188/F180/F187 e DTC 19 02 FF, RAW conservato."
+                CheckKind.ALL -> "Consigliata per baseline: PCM/DPF + HS, poi MS per ultima. Se MS non è supportata, i dati HS già letti restano. EPB/CMU non indirizzati."
             }, color = muted)
             Text("Accendi il quadro. Chiudi le altre app OBD e rimani su questa scheda. La lettura termina automaticamente.",
                 style = MaterialTheme.typography.bodySmall)
@@ -220,7 +235,7 @@ internal fun WorkshopPanel() {
             }
         } else {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("$progress / ${Inspection.plan(mode).size} letture")
+            Text("$progress / ${Inspection.plan(mode, if (mode == CheckKind.SINGLE) station else null).size} letture")
             OutlinedButton(onClick = { cancel() }) { Text("Interrompi") }
         }
         if (status.isNotEmpty()) Text(status, color = ice)
@@ -239,7 +254,9 @@ internal fun WorkshopPanel() {
                             current = file
                             AppSessionLog.log("ecu_archive_selected", mapOf("file_name" to file.name, "kind" to result.kind.name))
                             scan = result
+                onScanCompleted(result)
                             mode = result.kind
+                            result.station?.let { station = it }
                             status = "Lettura da archivio"
                             parked = false
                             devices = emptyList()
@@ -263,7 +280,7 @@ internal fun WorkshopPanel() {
                 }) { Text("Esporta JSON con risposte RAW") }
             }
         }
-        if (result.kind == CheckKind.MAZDA) key(result.time, result.origin) {
+        if (result.kind in setOf(CheckKind.MAZDA, CheckKind.PCM, CheckKind.ALL)) key(result.time, result.origin) {
             MazdaResults(result, saved, current != null) { km ->
                 val updated = result.copy(dashKm = km)
                 withContext(Dispatchers.IO) { archive(dir, updated) }
@@ -272,9 +289,10 @@ internal fun WorkshopPanel() {
             if (result.origin == "SIM" && result.dashKm == 100000 && result.gap() == 0.0) {
                 OutlinedButton(onClick = { start(null, nextStop = true) }) { Text("Simula dopo 200 km") }
             }
-        } else EcuResults(result, report)
+        }
+        if (result.kind != CheckKind.MAZDA) EcuResults(result, report)
     }
-    if (mode == CheckKind.MAZDA) CsvPanel(scan)
+    if (mode in setOf(CheckKind.MAZDA, CheckKind.PCM, CheckKind.ALL)) CsvPanel(scan)
     ReportPanel(report) { report = it }
 }
 
@@ -299,6 +317,12 @@ private fun EcuResults(scan: Scan, report: EcuReport?) {
             Text(station.nameIt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(station.caption, color = ice)
             Text("Software  ·  " + (software ?: sw?.problem?.ifEmpty { "Formato non valido" } ?: "Non letto"))
+            rows.firstOrNull { it.step.request == Inspection.BOOT }?.let {
+                Text("Boot  ·  " + (it.reply.software() ?: it.reply.problem.ifEmpty { "Formato non valido" }), color = muted)
+            }
+            rows.firstOrNull { it.step.request == Inspection.PART }?.let {
+                Text("Ricambio  ·  " + (it.reply.software() ?: it.reply.problem.ifEmpty { "Formato non valido" }), color = muted)
+            }
             if (scan.origin == "OBD" && old != null && software != null) {
                 Text(if (old == software) "Software coincidente con il report" else "Software diverso dal report · $old",
                     color = if (old == software) aqua else amber)

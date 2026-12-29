@@ -83,14 +83,14 @@ class Elm(private val device: BluetoothDevice) : Closeable {
 
     /** Single-use inspection session. Never admit user text to the request path. */
     @Synchronized
-    internal fun inspect(kind: CheckKind, record: (ScanRow) -> Unit) {
+    internal fun inspect(kind: CheckKind, record: (ScanRow) -> Unit, station: Station? = null) {
         check(ready && !closed && firstRequest)
         ready = false
         try {
             Inspection.run(kind, { command ->
                 require(Inspection.permitted(command))
                 wire(command, 5)
-            }, record)
+            }, record, station)
         } finally {
             if (!closed) runCatching { exchange("ATZ", 5) }
             close()

@@ -211,6 +211,7 @@ internal class SessionLogger private constructor(
     private val droppedCount = AtomicLong(0)
     @Volatile private var truncated = false
     @Volatile private var exported = false
+    @Volatile private var exportedEventCount = 0L
     @Volatile private var closed = false
     private val attachments = linkedMapOf<String, SessionAttachment>()
     private var output: java.io.BufferedWriter? = null
@@ -233,6 +234,7 @@ internal class SessionLogger private constructor(
         runCatching {
             val meta = JSONObject(metaFile.readText(Charsets.UTF_8))
             exported = meta.optBoolean("exported", false)
+            exportedEventCount = meta.optLong("exported_event_count", 0L)
             truncated = meta.optBoolean("truncated", false)
             val items = meta.optJSONArray("attachments") ?: JSONArray()
             for (i in 0 until items.length()) {
@@ -270,6 +272,7 @@ internal class SessionLogger private constructor(
             .put("schema", 1).put("session_id", id).put("started_utc_ms", startedUtcMs)
             .put("app_version", appVersion).put("app_version_code", appVersionCode)
             .put("build", build).put("commit", commit).put("exported", exported)
+            .put("exported_event_count", exportedEventCount)
             .put("truncated", truncated)
             .put("attachments", JSONArray().also { array ->
                 attachments.values.forEach { item ->
@@ -367,6 +370,9 @@ internal class SessionLogger private constructor(
 
     fun attachments(): List<SessionAttachment> = synchronized(this) { attachments.values.toList() }
 
+    fun hasNewDataSinceExport(): Boolean =
+        !exported || eventCount.get() > exportedEventCount + 2L
+
     fun summary(): SessionSummary {
         val bytes = directory.walkTopDown().filter { it.isFile }.sumOf { it.length() } +
             attachments().sumOf { attachmentFile(it)?.length() ?: 0L }
@@ -392,6 +398,7 @@ internal class SessionLogger private constructor(
         var hasRaw = false
         var hasTrip = false
         var hasEcu = false
+        var hasBaseline = false
         attachments().forEach { attachment ->
             val file = attachmentFile(attachment) ?: return@forEach
             when (attachment.kind) {
@@ -409,6 +416,10 @@ internal class SessionLogger private constructor(
                 "ecu" -> {
                     hasEcu = true
                     entries["ecu/" + safeName(file.name)] = sanitizeJson(file.readBytes())
+                }
+                "baseline" -> {
+                    hasBaseline = true
+                    entries["baseline/" + safeName(file.name)] = sanitizeJson(file.readBytes())
                 }
                 else -> entries["altri/" + safeName(file.name)] = sanitizeText(file.readBytes())
             }
@@ -446,7 +457,7 @@ internal class SessionLogger private constructor(
                 .put("dropped_after_truncation", droppedCount.get()))
             .put("truncated", truncated).put("session_limit_bytes", maxSessionBytes)
             .put("attachments", JSONArray(included))
-            .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu).put("trip_source", tripSource))
+            .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu).put("baseline", hasBaseline).put("trip_source", tripSource))
             .put("privacy", JSONObject().put("gps_included", false).put("vin_included", false)
                 .put("bluetooth_mac_included", false)
                 .put("warning", "Il RAW contiene dati diagnostici del veicolo: condividere solo con chi deve analizzarli"))
@@ -461,6 +472,7 @@ internal class SessionLogger private constructor(
             appendLine("RAW: ${if (hasRaw) "presente" else "non presente"}")
             appendLine("Viaggio JSON/CSV: ${when (tripSource) { "recorded" -> "registrato, senza coordinate GPS"; "generated_from_session_snapshots" -> "generato dagli snapshot di sessione, senza coordinate GPS"; else -> "non presente: nessuno snapshot Live" }}")
             appendLine("ECU HS/MS/Mazda: ${if (hasEcu) "presente" else "non registrata in questa sessione"}")
+            appendLine("Baseline: ${if (hasBaseline) "presente" else "non salvata in questa sessione"}")
             if (truncated) appendLine("ATTENZIONE: log troncato al limite di ${maxSessionBytes} byte")
             appendLine("Privacy: niente GPS, VIN o MAC Bluetooth completo. Il RAW contiene dati del veicolo.")
             appendLine("Per Antonio: invia questo ZIP a Giacomina; non servono altri export separati.")
@@ -479,10 +491,12 @@ internal class SessionLogger private constructor(
         }
         synchronized(this) {
             exported = true
+            exportedEventCount = eventCount.get()
             writeMeta()
         }
         log("export_all_completed", mapOf("bytes" to summary.bytes, "has_raw" to hasRaw,
-            "has_trip" to hasTrip, "trip_source" to tripSource, "has_ecu" to hasEcu))
+            "has_trip" to hasTrip, "trip_source" to tripSource, "has_ecu" to hasEcu,
+            "has_baseline" to hasBaseline))
         flush()
     }
 

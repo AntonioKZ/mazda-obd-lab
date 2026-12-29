@@ -55,7 +55,7 @@ internal data class DieselValue(val channel: Diesel, val value: Double?, val iss
 
 internal fun Scan.measure(channel: Diesel): DieselValue {
     val row = rows.singleOrNull { it.step == ReadStep(Station.ENGINE, channel.request) }
-    return if (kind == CheckKind.MAZDA && row != null) channel.decode(row.reply)
+    return if (kind in setOf(CheckKind.MAZDA, CheckKind.PCM, CheckKind.ALL) && row != null) channel.decode(row.reply)
         else DieselValue(channel, null, "Lettura assente o ambigua")
 }
 

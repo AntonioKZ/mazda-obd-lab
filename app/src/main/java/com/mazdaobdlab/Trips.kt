@@ -68,7 +68,8 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
 internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
           sessionStamp: Long, focus: Boolean, visible: Boolean,
           dieselFresh: Map<Diesel, Double> = emptyMap(), dieselFreshTick: Long = 0L,
-          dieselPollOk: Boolean = false, compactControl: Boolean = false) {
+          dieselPollOk: Boolean = false, compactControl: Boolean = false,
+          onTripState: (Boolean, Boolean) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val folder = remember { File(context.noBackupFilesDir, "trips") }
     val lock = remember { Mutex() }
@@ -203,6 +204,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             AppSessionLog.log("trip_stopped", mapOf("file_name" to active?.name, "summary" to summary, "markers" to markers))
             active?.let { AppSessionLog.attach("trip", it, "Viaggio ${it.name}") }
             active = null
+            onTripState(false, true)
         } else {
             val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
             selected = "$stamp-$source.csv"
@@ -212,6 +214,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             AppSessionLog.log("trip_started", mapOf("source" to source, "file_name" to selected, "gps_enabled" to gps))
             message = ""
             summary = ""
+            onTripState(true, false)
         }
     }
 

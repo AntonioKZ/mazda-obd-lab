@@ -19,9 +19,12 @@ internal enum class Station(val bus: String, val tx: String, val nameIt: String)
 }
 
 internal enum class CheckKind(val title: String) {
+    PCM("Motore PCM"),
     MAZDA("Mazda · DPF"),
     HS("HS-CAN"),
-    MS("MS-CAN")
+    MS("MS-CAN"),
+    SINGLE("Singola centralina"),
+    ALL("Tutte")
 }
 
 internal data class ReadStep(val station: Station, val request: String)
@@ -29,7 +32,7 @@ internal data class ScanRow(val step: ReadStep, val raw: String, val ms: Long) {
     val reply = IsoReply.parse(step.station.rx, step.request, raw)
 }
 internal data class Scan(val kind: CheckKind, val origin: String, val time: Long, val rows: List<ScanRow>,
-                         val note: String = "", val dashKm: Int? = null)
+                         val note: String = "", val dashKm: Int? = null, val station: Station? = null)
 
 internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
     companion object {
@@ -126,22 +129,35 @@ internal fun IsoReply.faults(): List<Fault>? {
 /** No free-form diagnostic requests, address ranges, VIN reads or programming sessions. */
 internal object Inspection {
     const val SOFTWARE = "22F188"
+    const val BOOT = "22F180"
+    const val PART = "22F187"
     const val DTC = "1902FF"
     const val SPEED = "010D"
     private val controls = setOf("ATTP6", "ATDPN", "ATH1", "ATD0", "ATCAF1", "ATCFC1",
         "STP53", "STPR", "ATZ") + Station.entries.flatMap { listOf("ATSH" + it.tx, "ATCRA" + it.rx) }
-    fun permitted(command: String) = command in controls || command in setOf(SPEED, SOFTWARE, DTC) ||
+    fun permitted(command: String) = command in controls || command in setOf(SPEED, SOFTWARE, BOOT, PART, DTC) ||
         Diesel.find(command) != null
 
-    fun plan(kind: CheckKind) = when (kind) {
+    fun plan(kind: CheckKind, station: Station? = null): List<ReadStep> = when (kind) {
+        CheckKind.PCM -> listOf(ReadStep(Station.ENGINE, SOFTWARE), ReadStep(Station.ENGINE, BOOT), ReadStep(Station.ENGINE, PART), ReadStep(Station.ENGINE, DTC)) +
+            Diesel.entries.map { ReadStep(Station.ENGINE, it.request) }
         CheckKind.MAZDA -> Diesel.entries.map { ReadStep(Station.ENGINE, it.request) }
         CheckKind.HS, CheckKind.MS -> Station.entries.filter { it.bus == kind.name }.flatMap {
-            listOf(ReadStep(it, SOFTWARE), ReadStep(it, DTC))
+            listOf(ReadStep(it, SOFTWARE), ReadStep(it, BOOT), ReadStep(it, PART), ReadStep(it, DTC))
         }
+        CheckKind.SINGLE -> {
+            val target = requireNotNull(station) { "Centralina non selezionata" }
+            listOf(ReadStep(target, SOFTWARE), ReadStep(target, BOOT), ReadStep(target, PART), ReadStep(target, DTC))
+        }
+        // HS/PCM prima, MS per ultima: se l'adattatore non supporta MS, i dati HS restano già raccolti.
+        CheckKind.ALL -> plan(CheckKind.PCM) +
+            Station.entries.filter { it.bus == "HS" && it != Station.ENGINE }.flatMap {
+                listOf(ReadStep(it, SOFTWARE), ReadStep(it, BOOT), ReadStep(it, PART), ReadStep(it, DTC))
+            } + plan(CheckKind.MS)
     }
 
     /** Caller owns a dedicated adapter connection and resets it at the end. */
-    fun run(kind: CheckKind, send: (String) -> String, record: (ScanRow) -> Unit) {
+    fun run(kind: CheckKind, send: (String) -> String, record: (ScanRow) -> Unit, station: Station? = null) {
         fun ask(command: String): String {
             check(permitted(command))
             return send(command)
@@ -176,14 +192,24 @@ internal object Inspection {
         }
         configure()
         stopped()
-        if (kind == CheckKind.MS) {
+        var msActive = false
+        fun activateMs() {
+            if (msActive) return
             ok("STP53")
             check(ask("STPR").trim() == "53") { "MS-CAN non confermato dall’adattatore" }
             configure()
+            target = null
+            msActive = true
         }
-        for (step in plan(kind)) {
-            if (kind == CheckKind.HS && step.request == SOFTWARE && step.station != Station.ENGINE) stopped()
-            if (kind == CheckKind.MAZDA && step.request == Diesel.COUNT.request) stopped()
+        if (kind == CheckKind.MS || (kind == CheckKind.SINGLE && station?.bus == "MS")) activateMs()
+        for (step in plan(kind, station)) {
+            if (step.station.bus == "MS") activateMs()
+            if ((kind == CheckKind.HS || kind == CheckKind.ALL) &&
+                step.request == SOFTWARE && step.station != Station.ENGINE) {
+                if (!msActive) stopped()
+            }
+            if ((kind == CheckKind.MAZDA || kind == CheckKind.PCM || kind == CheckKind.ALL) &&
+                step.request == Diesel.COUNT.request) stopped()
             read(step)
         }
     }

@@ -11,8 +11,10 @@ internal fun Scan.json(): JSONObject {
         val o = JSONObject().put("station", n.name).put("bus", n.bus).put("tx", n.tx).put("rx", n.rx)
             .put("request", row.step.request).put("latency_ms", row.ms).put("raw", row.raw)
             .put("issue", row.reply.problem)
-        if (row.step.request == Inspection.SOFTWARE)
+        if (row.step.request in setOf(Inspection.SOFTWARE, Inspection.BOOT, Inspection.PART)) {
             o.put("software", row.reply.software() ?: JSONObject.NULL)
+            row.reply.bytes?.let { o.put("payload", JSONArray(it)) }
+        }
         if (row.step.request == Inspection.DTC) {
             val codes = row.reply.faults()
             o.put("codes", if (codes == null) JSONObject.NULL else JSONArray().also { list ->
@@ -37,10 +39,10 @@ internal fun Scan.json(): JSONObject {
         .put("address_status", "known_not_addressed"))
     inventory.put(JSONObject().put("label", "Multimedia CMU")
         .put("address_status", "known_not_addressed"))
-    return JSONObject().put("schema", 2).put("module_inventory", inventory)
+    return JSONObject().put("schema", 3).put("module_inventory", inventory)
         .put("read_only", true).put("source", origin).put("utc_ms", time)
-        .put("type", kind.name).put("note", note).put("rows", items).also { json ->
-            if (kind == CheckKind.MAZDA) {
+        .put("type", kind.name).put("station", station?.name ?: JSONObject.NULL).put("note", note).put("rows", items).also { json ->
+            if (kind in setOf(CheckKind.MAZDA, CheckKind.PCM, CheckKind.ALL)) {
                 json.put("dash_km_manual", dashKm ?: JSONObject.NULL)
                 json.put("pcm_minus_dash_km", gap() ?: JSONObject.NULL)
             }
@@ -50,13 +52,14 @@ internal fun Scan.json(): JSONObject {
 internal fun readScan(text: String): Scan {
     require(text.length <= 512000)
     val o = JSONObject(text)
-    require(o.getInt("schema") in 1..2)
+    require(o.getInt("schema") in 1..3)
     val source = o.getString("source")
     require(source in setOf("SIM", "OBD"))
     val kind = CheckKind.valueOf(o.getString("type"))
-    val steps = Inspection.plan(kind).toSet() + ReadStep(Station.ENGINE, Inspection.SPEED)
+    val station = if (o.isNull("station")) null else Station.valueOf(o.getString("station"))
+    val steps = Inspection.plan(kind, station).toSet() + ReadStep(Station.ENGINE, Inspection.SPEED)
     val items = o.getJSONArray("rows")
-    require(items.length() <= 60)
+    require(items.length() <= 80)
     val rows = (0 until items.length()).map { i ->
         val r = items.getJSONObject(i)
         val station = Station.valueOf(r.getString("station"))
@@ -66,9 +69,9 @@ internal fun readScan(text: String): Scan {
         ScanRow(step, r.getString("raw"), r.getLong("latency_ms"))
     }
     val dash = if (o.isNull("dash_km_manual")) null else o.get("dash_km_manual").toString().toInt().also {
-        require(kind == CheckKind.MAZDA && it in 0..9_999_999)
+        require(kind in setOf(CheckKind.MAZDA, CheckKind.PCM, CheckKind.ALL) && it in 0..9_999_999)
     }
-    return Scan(kind, source, o.getLong("utc_ms"), rows, o.getString("note"), dash)
+    return Scan(kind, source, o.getLong("utc_ms"), rows, o.getString("note"), dash, station)
 }
 
 internal data class ModuleInfo(val title: String, val label: String, val target: Station?,
@@ -146,6 +149,7 @@ internal class ScanDemo(private val nextStop: Boolean = false) {
             Inspection.SOFTWARE -> pack("62F188" + ("SIM-" + rx + "-A").toByteArray().joinToString("") {
                 "%02X".format(Locale.ROOT, it)
             })
+            Inspection.BOOT, Inspection.PART -> pack("62" + cmd.drop(2) + ("SIM-" + cmd.drop(4) + "-" + rx).toByteArray().joinToString("") { "%02X".format(Locale.ROOT, it) })
             Inspection.DTC -> when (rx) {
                 "7E8" -> pack("5902FF0101002023450040")
                 "768" -> pack("5902FF5234000B")
