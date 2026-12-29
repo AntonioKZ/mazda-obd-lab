@@ -1,5 +1,9 @@
 # Sky-D Cockpit
 
+## 1.3.2 (6)
+- Correzione installazione HONOR: la 1.3.1 manuale aveva manifest con `extractNativeLibs=false`, ma le quattro `libandroidx.graphics.path.so` erano compresse DEFLATE nel ZIP; Android richiede librerie native non compresse e allineate a pagina in questa modalità. La 1.1.0 funzionante le aveva memorizzate (STORED). La 1.3.2 ripristina packaging equivalente a Gradle: native library STORED/page-aligned, `resources.arsc` STORED, zipalign prima della firma e verifica apksigner/aapt2/zipalign.
+- Nessuna modifica funzionale rispetto alla 1.3.1 oltre versione e packaging. Prova installazione/apertura su HONOR ancora da confermare.
+
 ## 1.3.1 (5)
 - Correzione avvio dopo segnalazione HONOR “si apre e si chiude immediatamente”: gli APK 1.2.0/1.3.0 assemblati manualmente contenevano solo 7 file, `resources.arsc` vuoto (40 byte), nessuna classe `R` AndroidX, manifest non fuso senza componenti AndroidX Startup/ProfileInstaller e senza `libandroidx.graphics.path.so`. La 1.3.1 è impacchettata completa (139 file: risorse reali, classi `R`, manifest fuso, Java resources e librerie native per arm64-v8a/armeabi-v7a/x86/x86_64), verificata con aapt2/apksigner/dexdump/zipalign; nessun permesso INTERNET.
 - Startup fail-safe: se directory/scrittura del log di sessione fallisce, l’app resta aperta, mostra “Log su file non disponibile” con errore e usa un fallback in memoria esportabile (`manifest.json`, `riepilogo.txt`, `eventi.jsonl`, assenze RAW/viaggio/ECU dichiarate, redazione GPS/VIN/MAC). Errori di writer/flush/chiusura non devono chiudere l’app.

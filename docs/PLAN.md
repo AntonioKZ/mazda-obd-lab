@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.3.2 · correzione packaging/installazione
+Causa: manifest `extractNativeLibs=false` ma native library compresse nell’APK manuale 1.3.1; la 1.1.0 funzionante le aveva STORED. Accettazione: APK con `.so` STORED e page-aligned, `resources.arsc` STORED, zipalign/apksigner/aapt2 verificati, installazione e apertura su HONOR, poi Live/ECU a veicolo fermo ed export unico ZIP.
+
 ## Sky-D Cockpit 1.3.1 · correzione avvio
 Causa individuata negli APK manuali 1.2.0/1.3.0 incompleti (risorse/`R`/manifest fuso/native mancanti), non nel solo log. La 1.3.1 impacchetta l’APK completo e rende lo startup fail-safe: errore log visibile e fallback in memoria esportabile, app utilizzabile. Accettazione: apertura su HONOR, poi Live/ECU a veicolo fermo ed export unico ZIP.
 
