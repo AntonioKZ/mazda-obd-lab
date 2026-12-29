@@ -1,5 +1,13 @@
 # Sky-D Cockpit
 
+## 1.3.0 (4)
+- Log automatico di sessione dall’apertura app, senza connessione automatica a Bluetooth/auto: eventi JSONL strutturati con schema, sequenza, timestamp wall/elapsed, versione/build, Android non identificativo, lifecycle, schede/azioni, permessi, setup ELM, ogni comando/risposta RAW/errore/latenza, PID supportati, snapshot decodificati con qualità/età, DPF Mazda, DTC e righe ECU.
+- Scrittura su coda dedicata con flush per evento e barriera/sync su background/export; sessione precedente esportabile dopo chiusura/crash. RAW, viaggio ed ECU prodotti nella sessione sono collegati; assenze dichiarate nel manifest.
+- Pulsante grande **Esporta tutto per Giacomina**: unico ZIP `SkyD-Sessione-YYYYMMDD-HHmm.zip` con manifest, riepilogo leggibile, eventi, RAW, viaggio JSON/CSV ed ECU, conteggi e SHA-256. Export singoli mantenuti.
+- Privacy: ZIP senza coordinate GPS, VIN, MAC Bluetooth completo, credenziali o percorsi personali; RAW OBD conservato con avviso che contiene dati veicolo. Nessuna scrittura ECU/DTC clear/attuazione/scansione arbitraria; nessun nuovo permesso Internet.
+- Retention: massimo 10 sessioni o 100 MB, sessione attiva e precedente protette; limite 25 MB per sessione con marker `log_truncated`; UI con durata/eventi/spazio e cancellazione log vecchi.
+- Test: 66 JVM + 5 Python superati localmente (sequenza eventi, redazione, ZIP/manifest/checksum, assenza viaggio/ECU, riapertura dopo crash simulato, troncamento, retention e regressioni parser/PID). Prova fisica 1.3.0 ancora da eseguire; simulatore/CI non equivalgono al veicolo.
+
 ## 1.2.0 (3)
 - Corretto il parser ELM multi-frame CAF osservato fisicamente il 2026-12-29 (`009` su riga separata o inline, chunk `0:`/`1:` con padding finale): validati conteggio byte, sequenza e prefisso `41`+PID; risposte incomplete, sequenza errata o prefisso errato restano mancanti. EGR `0169` A/B comando/riscontro/errore, boost `0170` solo canali dichiarati dalla maschera, VGT `0171`, EGT1–4 `0178`, Δp DPF standard `017A` e MAF `0166` ora decodificati secondo maschere SAE J1979.
 - `220380` accetta il payload fisico di 4 byte (oltre al formato storico a 1 byte): espone solo i bit 0/1 come indicatore numerico, senza attribuire semantica forzata/automatica non osservata; RAW completo conservato.

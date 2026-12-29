@@ -34,6 +34,8 @@ internal fun CsvPanel(scan: Scan?) {
                 }
                 busy = false
                 series = result.orEmpty()
+                AppSessionLog.log("external_csv_opened", mapOf("series" to series.size,
+                    "names" to series.map { it.name }, "file_path_included" to false))
                 message = when {
                     result == null -> "CSV non leggibile. Verifica intestazioni, separatore, unità e dimensioni."
                     result.isEmpty() -> "Nessun parametro riconosciuto con valore e unità validi."
@@ -49,7 +51,7 @@ internal fun CsvPanel(scan: Scan?) {
         if (series.isEmpty()) {
             Text("Esempi di colonne  ·  DPF_ASH(g), OIL_DIL(%), INJ_CMP_1(mg/str). Anche PID, VALUE, UNITS.",
                 style = MaterialTheme.typography.bodySmall, color = ice)
-            OutlinedButton(enabled = !busy, onClick = { opener.launch(arrayOf("*/*")) }) {
+            OutlinedButton(enabled = !busy, onClick = { AppSessionLog.log("external_csv_picker"); opener.launch(arrayOf("*/*")) }) {
                 Text(if (busy) "Apertura…" else "Apri CSV di riferimento")
             }
             if (message.isNotEmpty()) Text(message, color = amber)
@@ -58,7 +60,7 @@ internal fun CsvPanel(scan: Scan?) {
                 color = ice, style = MaterialTheme.typography.bodySmall)
             if (scan?.origin == "OBD" && series.any { it.channel?.unit == it.unit }) {
                 Row {
-                    Checkbox(checked = compare, onCheckedChange = { compare = it })
+                    Checkbox(checked = compare, onCheckedChange = { compare = it; AppSessionLog.log("external_csv_compare_toggle", mapOf("enabled" to it)) })
                     Text("Stessa auto e stessa condizione di misura", Modifier.padding(vertical = 12.dp))
                 }
             }
@@ -77,7 +79,7 @@ internal fun CsvPanel(scan: Scan?) {
             }
             Text("Confronto manuale senza allineamento temporale. Il file rimane fuori dall’archivio ECU.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { series = emptyList() }) { Text("Chiudi CSV") }
+            TextButton(onClick = { series = emptyList(); AppSessionLog.log("external_csv_closed") }) { Text("Chiudi CSV") }
         }
     }
 }

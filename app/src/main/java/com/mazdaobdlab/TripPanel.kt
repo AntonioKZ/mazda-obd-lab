@@ -68,16 +68,20 @@ internal fun TripPanel(selected: File?) {
     var warning by remember { mutableStateOf("") }
     fun open(label: String, stream: () -> InputStream) {
         if (loading) return
+        AppSessionLog.log("trip_analysis_open_started", mapOf("label" to label, "path_included" to false))
         loading = true
         warning = ""
         result = null
         scope.launch {
             try {
                 result = withContext(Dispatchers.IO) { stream().use { TripAnalysis.read(it) } }
+                AppSessionLog.log("trip_analysis_opened", mapOf("label" to label, "source" to result?.source,
+                    "samples" to result?.rows?.size, "duration_ms" to result?.duration))
                 title = label
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppSessionLog.log("trip_analysis_error", mapOf("error" to (e.message ?: "format")))
                 warning = "Verifica il formato Mazda OBD Lab, i tempi crescenti e i limiti del file."
             } finally { loading = false }
         }
@@ -92,7 +96,7 @@ internal fun TripPanel(selected: File?) {
                 Text("Analizza il viaggio selezionato")
             }
         }
-        OutlinedButton(enabled = !loading, onClick = { picker.launch(arrayOf("*/*")) }) {
+        OutlinedButton(enabled = !loading, onClick = { AppSessionLog.log("trip_analysis_file_picker"); picker.launch(arrayOf("*/*")) }) {
             Text("Apri CSV o JSON")
         }
         Text("File dell’app, anche 2.2  ·  max 8 MB e 20.000 campioni. Apertura senza copiare il file in archivio.",
@@ -121,7 +125,7 @@ internal fun TripPanel(selected: File?) {
                 plots.filter { (trip.count[it.key] ?: 0) > 0 || (it.pair != null && (trip.count[it.pair] ?: 0) > 0) }
             }
             if (available.isNotEmpty()) Replay(trip, available)
-            TextButton(onClick = { result = null }) { Text("Chiudi analisi") }
+            TextButton(onClick = { result = null; AppSessionLog.log("trip_analysis_closed") }) { Text("Chiudi analisi") }
         }
     }
 }
@@ -139,7 +143,7 @@ private fun Replay(trip: TripAnalysis, available: List<Plot>) {
     LabCard {
         Text("Andamento  ·  ${plot.title} (${plot.unit})", fontWeight = FontWeight.Bold)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (p in available) FilterChip(selected = p == plot, onClick = { plot = p }, label = { Text(p.title) })
+            for (p in available) FilterChip(selected = p == plot, onClick = { plot = p; AppSessionLog.log("trip_plot_changed", mapOf("plot" to p.key)) }, label = { Text(p.title) })
         }
         Text("Scala  ${range.first.fmt(plot.digits)} – ${range.second.fmt(plot.digits)} ${plot.unit}", color = muted)
         Canvas(Modifier.fillMaxWidth().height(135.dp).padding(vertical = 5.dp)) {

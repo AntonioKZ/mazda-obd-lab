@@ -35,8 +35,12 @@ internal fun ReportPanel(report: EcuReport?, change: (EcuReport?) -> Unit) {
         scope.launch {
             val parsed = withContext(Dispatchers.IO) { runCatching { EcuReport.parse(read()) }.getOrNull() }
             busy = false
-            if (parsed == null || parsed.modules.isEmpty()) message = "Nessun modulo riconosciuto. Usa il report in inglese."
-            else {
+            if (parsed == null || parsed.modules.isEmpty()) {
+                message = "Nessun modulo riconosciuto. Usa il report in inglese."
+                AppSessionLog.log("ecu_report_analysis_failed")
+            } else {
+                AppSessionLog.log("ecu_report_analysed", mapOf("modules" to parsed.modules.map { it.label },
+                    "entries" to parsed.scan.entries.size, "text_included" to false))
                 input = ""
                 message = ""
                 change(parsed)
@@ -58,10 +62,11 @@ internal fun ReportPanel(report: EcuReport?, change: (EcuReport?) -> Unit) {
                 enabled = !busy, label = { Text("Report ECU") })
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(enabled = !busy && input.isNotBlank(), onClick = {
+                    AppSessionLog.log("ecu_report_paste_analysis_started", mapOf("chars" to input.length))
                     val text = input
                     load { text }
                 }) { Text("Analizza") }
-                OutlinedButton(enabled = !busy, onClick = { opener.launch(arrayOf("*/*")) }) { Text("Apri TXT") }
+                OutlinedButton(enabled = !busy, onClick = { AppSessionLog.log("ecu_report_file_picker"); opener.launch(arrayOf("*/*")) }) { Text("Apri TXT") }
             }
             if (message.isNotEmpty()) Text(message, color = amber)
         } else {
@@ -81,7 +86,7 @@ internal fun ReportPanel(report: EcuReport?, change: (EcuReport?) -> Unit) {
                         color = if (finding == Finding.CYCLE) amber else muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            TextButton(onClick = { change(null) }) { Text("Chiudi inventario") }
+            TextButton(onClick = { change(null); AppSessionLog.log("ecu_report_closed") }) { Text("Chiudi inventario") }
         }
     }
 }

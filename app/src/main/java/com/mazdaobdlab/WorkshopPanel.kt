@@ -59,7 +59,7 @@ internal fun WorkshopPanel() {
     var choose by remember { mutableStateOf(false) }
     var parked by remember { mutableStateOf(false) }
     fun cancel() {
-        if (job != null) status = "Lettura interrotta"
+        if (job != null) { status = "Lettura interrotta"; AppSessionLog.log("ecu_cancelled", mapOf("kind" to mode.name)) }
         job?.cancel()
         channel?.close()
         job = null
@@ -86,10 +86,12 @@ internal fun WorkshopPanel() {
         } catch (_: SecurityException) { "Permesso Bluetooth revocato" }
     }
     val permission = rememberLauncherForActivityResult(RequestPermission()) {
+        AppSessionLog.log("ecu_bluetooth_permission_result", mapOf("granted" to it))
         if (it) discover() else status = "Permesso Bluetooth negato"
     }
     val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         if (uri != null && pending.isNotEmpty()) scope.launch {
+            AppSessionLog.log("export_single_requested", mapOf("kind" to "ecu", "file_name" to pending))
             val file = File(dir, pending)
             status = withContext(Dispatchers.IO) {
                 runCatching {
@@ -104,6 +106,9 @@ internal fun WorkshopPanel() {
     fun start(device: BluetoothDevice?, nextStop: Boolean = false) {
         if (job != null || (device != null && !parked)) return
         val kind = mode
+        AppSessionLog.log(if (device == null) "ecu_simulator_start_requested" else "ecu_bluetooth_connect_requested",
+            if (device == null) mapOf("kind" to kind.name, "source" to "SIM")
+            else mapOf("kind" to kind.name, "device" to LogRedaction.maskDevice(device.name, device.address)))
         val origin = if (device == null) "SIM" else "OBD"
         val elm = device?.let { Elm(it) }
         channel = elm
@@ -121,12 +126,23 @@ internal fun WorkshopPanel() {
                     val collect: (ScanRow) -> Unit = {
                         coroutine.ensureActive()
                         rows.add(it)
+                        AppSessionLog.log("ecu_row", mapOf(
+                            "kind" to kind.name, "source" to origin, "station" to it.step.station.name,
+                            "bus" to it.step.station.bus, "tx" to it.step.station.tx, "rx" to it.step.station.rx,
+                            "request" to it.step.request, "raw" to it.raw, "latency_ms" to it.ms,
+                            "issue" to it.reply.problem,
+                            "software" to if (it.step.request == Inspection.SOFTWARE) it.reply.software() else null,
+                            "dtc_codes" to if (it.step.request == Inspection.DTC) it.reply.faults()?.map { f -> f.code } else null
+                        ))
                         if (it.step.request != Inspection.SPEED) progress++
                     }
                     var note = ""
                     try {
                         if (elm != null) {
-                            elm.connect()
+                            elm.connect { cmd, reply ->
+                                AppSessionLog.log("obd_command", mapOf("source" to origin, "phase" to "ecu_setup",
+                                    "kind" to kind.name, "command" to cmd, "raw" to reply, "error" to null))
+                            }
                             coroutine.ensureActive()
                             elm.inspect(kind, collect)
                         } else Inspection.run(kind, ScanDemo(nextStop)::send, collect)
@@ -140,12 +156,16 @@ internal fun WorkshopPanel() {
                     Scan(kind, origin, time, rows, note)
                 }
                 scan = result
+                AppSessionLog.log("ecu_completed", mapOf("kind" to result.kind.name, "source" to result.origin,
+                    "rows" to result.rows.size, "note" to result.note))
                 status = if (result.note.isEmpty()) "Lettura conclusa · $origin" else "Lettura parziale o non riuscita"
                 current = withContext(Dispatchers.IO) { archive(dir, result) }
+                current?.let { AppSessionLog.attach("ecu", it, "ECU ${result.kind.name} ${result.origin}") }
                 refresh()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppSessionLog.log("ecu_error", mapOf("kind" to kind.name, "error" to (e.message ?: "archive")))
                 status = "Impossibile archiviare la lettura"
             } finally {
                 elm?.close()
@@ -166,6 +186,7 @@ internal fun WorkshopPanel() {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (kind in CheckKind.entries) {
                     FilterChip(mode == kind, {
+                        AppSessionLog.log("ecu_mode_changed", mapOf("kind" to kind.name))
                         mode = kind
                         devices = emptyList()
                         parked = false
@@ -183,11 +204,12 @@ internal fun WorkshopPanel() {
             Text("Accendi il quadro. Chiudi le altre app OBD e rimani su questa scheda. La lettura termina automaticamente.",
                 style = MaterialTheme.typography.bodySmall)
             Row {
-                Checkbox(checked = parked, onCheckedChange = { parked = it; devices = emptyList() })
+                Checkbox(checked = parked, onCheckedChange = { parked = it; devices = emptyList(); AppSessionLog.log("ecu_parked_confirmation", mapOf("confirmed" to it)) })
                 Text("Veicolo fermo e in sicurezza", Modifier.padding(vertical = 12.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(enabled = parked, onClick = {
+                    AppSessionLog.log("ecu_bluetooth_button", mapOf("kind" to mode.name))
                     if (Elm.hasPermission(context)) discover()
                     else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }) { Text("Bluetooth") }
@@ -215,6 +237,7 @@ internal fun WorkshopPanel() {
                         val result = withContext(Dispatchers.IO) { runCatching { readScan(file.readText()) }.getOrNull() }
                         if (job == null && result != null) {
                             current = file
+                            AppSessionLog.log("ecu_archive_selected", mapOf("file_name" to file.name, "kind" to result.kind.name))
                             scan = result
                             mode = result.kind
                             status = "Lettura da archivio"

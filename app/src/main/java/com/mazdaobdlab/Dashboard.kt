@@ -73,12 +73,12 @@ internal fun Dashboard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Cockpit", Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Fine" else "Preferiti") }
+            TextButton(onClick = { editing = !editing; AppSessionLog.log("dashboard_favorites_edit_toggle", mapOf("editing" to editing)) }) { Text(if (editing) "Fine" else "Preferiti") }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (presets.keys + listOf("Preferiti", "Tutti")).forEach { name ->
-                FilterChip(selected = view == name, onClick = { view = name }, label = { Text(name) })
+                FilterChip(selected = view == name, onClick = { view = name; AppSessionLog.log("dashboard_preset_changed", mapOf("preset" to name)) }, label = { Text(name) })
             }
         }
         Text("PID supportati: ${order.count { it in supported }}/${order.size} · con ultimo valore: ${order.count { timedValues[it]?.value?.isFinite() == true }}",

@@ -1,0 +1,524 @@
+package com.mazdaobdlab
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.OutputStream
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** Redazione difensiva per eventi/manifest: il RAW OBD resta, gli identificativi no. */
+internal object LogRedaction {
+    private val mac = Regex("(?i)\\b(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2}\\b")
+    private val vin = Regex("(?i)\\b[A-HJ-NPR-Z0-9]{17}\\b")
+    private val path = Regex("(?i)(?:/storage/|/data/|/home/|C:\\\\Users\\\\|content://)[^\\s\"']*")
+    private val secret = Regex("(?i)\\b(password|passwd|token|secret|credential|api[_-]?key)\\b\\s*[:=]\\s*[^\\s,;]+")
+    private val sensitiveKeys = setOf(
+        "vin", "latitude", "longitude", "lat", "lon", "gps", "accuracy_m",
+        "mac", "bluetooth_address", "device_address", "password", "token", "secret", "credential"
+    )
+
+    fun text(value: String): String = value
+        .replace(mac, "**:**:**:**:**:**")
+        .replace(vin, "[VIN-redatto]")
+        .replace(path, "[percorso-redatto]")
+        .replace(secret, "$1=[redatto]")
+
+    fun value(key: String, value: Any?): Any? {
+        val normalized = key.lowercase(Locale.ROOT)
+        if (normalized in sensitiveKeys || normalized.contains("password") || normalized.contains("token")) {
+            return "[redatto]"
+        }
+        return when (value) {
+            null -> JSONObject.NULL
+            is String -> text(value)
+            is Number, is Boolean -> value
+            is JSONObject -> json(value)
+            is JSONArray -> JSONArray().also { out ->
+                for (i in 0 until value.length()) out.put(value(key, value.opt(i)))
+            }
+            is Map<*, *> -> JSONObject().also { out ->
+                value.forEach { (k, v) -> out.put(k.toString(), value(k.toString(), v)) }
+            }
+            is Iterable<*> -> JSONArray().also { out -> value.forEach { out.put(value(key, it)) } }
+            is Array<*> -> JSONArray().also { out -> value.forEach { out.put(value(key, it)) } }
+            else -> text(value.toString())
+        }
+    }
+
+    fun json(source: JSONObject): JSONObject = JSONObject().also { out ->
+        source.keys().forEach { key -> out.put(key, value(key, source.opt(key))) }
+    }
+
+    fun maskDevice(name: String?, address: String?): JSONObject {
+        val cleanName = name.orEmpty().trim()
+        val label = when {
+            cleanName.isEmpty() -> "adattatore Bluetooth"
+            cleanName.contains("vlinker", true) || cleanName.contains("v-linker", true) -> "V-Linker"
+            cleanName.contains("elm", true) -> "ELM327"
+            cleanName.contains("obd", true) -> "OBD Bluetooth"
+            else -> "adattatore Bluetooth"
+        }
+        val suffix = address.orEmpty().filter { it.isLetterOrDigit() }.takeLast(2).uppercase(Locale.ROOT)
+        return JSONObject().put("device_label", label)
+            .put("device_address_masked", if (suffix.isEmpty()) JSONObject.NULL else "**:**:**:**:**:$suffix")
+    }
+}
+
+internal data class SessionAttachment(
+    val kind: String,
+    val relativePath: String,
+    val label: String,
+    val attachedUtcMs: Long
+)
+
+internal data class SessionSummary(
+    val id: String,
+    val startedUtcMs: Long,
+    val eventCount: Long,
+    val errorCount: Long,
+    val commandCount: Long,
+    val bytes: Long,
+    val exported: Boolean,
+    val truncated: Boolean
+)
+
+/**
+ * Log di sessione append-only. Una coda dedicata serializza gli eventi: polling e UI
+ * non scrivono mai direttamente su disco. Ogni evento viene flush-ato; export e
+ * background chiedono una barriera alla coda e poi leggono uno snapshot coerente.
+ */
+internal class SessionLogger private constructor(
+    private val root: File,
+    val directory: File,
+    val id: String,
+    val startedUtcMs: Long,
+    private val startedElapsedMs: Long,
+    private val appVersion: String,
+    private val appVersionCode: Int,
+    private val build: String,
+    private val commit: String,
+    private val androidInfo: JSONObject,
+    private val maxSessionBytes: Long,
+    private val wallClock: () -> Long,
+    private val elapsedClock: () -> Long
+) {
+    private val eventsFile = File(directory, "eventi.jsonl")
+    private val metaFile = File(directory, "session.json")
+    private val writer = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "sky-d-session-log").apply { isDaemon = true }
+    }
+    private val sequence = AtomicLong(0)
+    private val eventCount = AtomicLong(0)
+    private val errorCount = AtomicLong(0)
+    private val commandCount = AtomicLong(0)
+    private val droppedCount = AtomicLong(0)
+    @Volatile private var truncated = false
+    @Volatile private var exported = false
+    @Volatile private var closed = false
+    private val attachments = linkedMapOf<String, SessionAttachment>()
+    private var output: java.io.BufferedWriter? = null
+    private var stream: java.io.FileOutputStream? = null
+
+    init {
+        directory.mkdirs()
+        readMeta()
+        scanExistingEvents()
+        openWriter()
+    }
+
+    private fun openWriter() {
+        stream = java.io.FileOutputStream(eventsFile, true)
+        output = stream!!.bufferedWriter(Charsets.UTF_8)
+    }
+
+    private fun readMeta() {
+        if (!metaFile.isFile) return
+        runCatching {
+            val meta = JSONObject(metaFile.readText(Charsets.UTF_8))
+            exported = meta.optBoolean("exported", false)
+            truncated = meta.optBoolean("truncated", false)
+            val items = meta.optJSONArray("attachments") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val attachment = SessionAttachment(
+                    item.getString("kind"), item.getString("relative_path"),
+                    item.optString("label"), item.optLong("attached_utc_ms")
+                )
+                attachments[attachment.kind + "|" + attachment.relativePath] = attachment
+            }
+        }
+    }
+
+    private fun scanExistingEvents() {
+        if (!eventsFile.isFile) return
+        eventsFile.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.forEach { line ->
+                if (line.isBlank()) return@forEach
+                runCatching {
+                    val event = JSONObject(line)
+                    sequence.set(maxOf(sequence.get(), event.optLong("sequence", 0)))
+                    eventCount.incrementAndGet()
+                    if (event.optString("type").contains("error") || !event.isNull("error")) errorCount.incrementAndGet()
+                    if (event.optString("type") == "obd_command") commandCount.incrementAndGet()
+                    if (event.optString("type") == "log_truncated") truncated = true
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun writeMeta() {
+        directory.mkdirs()
+        val meta = JSONObject()
+            .put("schema", 1).put("session_id", id).put("started_utc_ms", startedUtcMs)
+            .put("app_version", appVersion).put("app_version_code", appVersionCode)
+            .put("build", build).put("commit", commit).put("exported", exported)
+            .put("truncated", truncated)
+            .put("attachments", JSONArray().also { array ->
+                attachments.values.forEach { item ->
+                    array.put(JSONObject().put("kind", item.kind)
+                        .put("relative_path", item.relativePath).put("label", item.label)
+                        .put("attached_utc_ms", item.attachedUtcMs))
+                }
+            })
+        val part = File(directory, "session.json.part")
+        part.writeText(meta.toString(2), Charsets.UTF_8)
+        if (!part.renameTo(metaFile)) {
+            metaFile.writeText(meta.toString(2), Charsets.UTF_8)
+            part.delete()
+        }
+    }
+
+    fun log(type: String, fields: Map<String, Any?> = emptyMap()): Boolean {
+        if (closed) return false
+        if (truncated && type != "log_truncated") {
+            droppedCount.incrementAndGet()
+            return false
+        }
+        val nowWall = wallClock()
+        val nowElapsed = elapsedClock()
+        val event = JSONObject()
+            .put("schema", 1).put("session_id", id).put("type", type)
+            .put("utc_ms", nowWall).put("elapsed_ms", nowElapsed)
+            .put("session_elapsed_ms", (nowElapsed - startedElapsedMs).coerceAtLeast(0))
+        fields.forEach { (key, value) -> event.put(key, LogRedaction.value(key, value)) }
+        writer.execute {
+            val line = event.put("sequence", sequence.incrementAndGet()).toString() + "\n"
+            val bytes = line.toByteArray(Charsets.UTF_8).size.toLong()
+            if (!truncated && eventsFile.length() + bytes > maxSessionBytes && type != "log_truncated") {
+                truncated = true
+                droppedCount.incrementAndGet()
+                val marker = JSONObject()
+                    .put("schema", 1).put("session_id", id).put("type", "log_truncated")
+                    .put("sequence", sequence.incrementAndGet()).put("utc_ms", wallClock())
+                    .put("elapsed_ms", elapsedClock())
+                    .put("session_elapsed_ms", (elapsedClock() - startedElapsedMs).coerceAtLeast(0))
+                    .put("limit_bytes", maxSessionBytes)
+                    .put("message", "Limite sessione raggiunto: eventi successivi non registrati")
+                writeLine(marker.toString() + "\n", "log_truncated", false)
+                writeMeta()
+                return@execute
+            }
+            writeLine(line, type, fields["error"] != null)
+        }
+        return true
+    }
+
+    private fun writeLine(line: String, type: String, hasError: Boolean) {
+        runCatching {
+            output?.write(line)
+            output?.flush()
+            eventCount.incrementAndGet()
+            if (type.contains("error") || hasError) errorCount.incrementAndGet()
+            if (type == "obd_command") commandCount.incrementAndGet()
+        }
+    }
+
+    fun flush(sync: Boolean = false) {
+        if (closed) return
+        val latch = CountDownLatch(1)
+        writer.execute {
+            runCatching {
+                output?.flush()
+                if (sync) stream?.fd?.sync()
+            }
+            latch.countDown()
+        }
+        latch.await(10, TimeUnit.SECONDS)
+    }
+
+    @Synchronized
+    fun attach(kind: String, file: File, label: String = file.name): SessionAttachment? {
+        val base = root.parentFile ?: root
+        val canonicalBase = base.canonicalFile
+        val canonicalFile = file.canonicalFile
+        val stored = if (canonicalFile.path.startsWith(canonicalBase.path + File.separator)) canonicalFile else {
+            val copyDir = File(directory, "attachments").apply { mkdirs() }
+            val copy = File(copyDir, kind + "-" + file.name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            if (file.isFile) file.inputStream().use { input -> copy.outputStream().use { input.copyTo(it) } }
+            copy
+        }
+        val relative = stored.canonicalFile.relativeTo(canonicalBase).path
+        val attachment = SessionAttachment(kind, relative, LogRedaction.text(label), wallClock())
+        attachments[kind + "|" + relative] = attachment
+        writeMeta()
+        log("file_attached", mapOf("kind" to kind, "file_name" to stored.name, "label" to label))
+        return attachment
+    }
+
+    fun attachments(): List<SessionAttachment> = synchronized(this) { attachments.values.toList() }
+
+    fun summary(): SessionSummary {
+        val bytes = directory.walkTopDown().filter { it.isFile }.sumOf { it.length() } +
+            attachments().sumOf { attachmentFile(it)?.length() ?: 0L }
+        return SessionSummary(id, startedUtcMs, eventCount.get(), errorCount.get(), commandCount.get(),
+            bytes, exported, truncated)
+    }
+
+    fun durationMs(): Long = (elapsedClock() - startedElapsedMs).coerceAtLeast(0)
+
+    private fun attachmentFile(attachment: SessionAttachment): File? {
+        val base = (root.parentFile ?: root).canonicalFile
+        val file = File(base, attachment.relativePath).canonicalFile
+        return file.takeIf { it.path.startsWith(base.path + File.separator) && it.isFile }
+    }
+
+    fun exportZip(outputStream: OutputStream) {
+        log("export_all_requested", mapOf("format" to "zip"))
+        flush(sync = true)
+        val eventBytes = if (eventsFile.isFile) eventsFile.readBytes() else ByteArray(0)
+        val entries = linkedMapOf<String, ByteArray>()
+        entries["eventi.jsonl"] = eventBytes
+        val included = mutableListOf<JSONObject>()
+        var hasRaw = false
+        var hasTrip = false
+        var hasEcu = false
+        attachments().forEach { attachment ->
+            val file = attachmentFile(attachment) ?: return@forEach
+            when (attachment.kind) {
+                "raw" -> {
+                    hasRaw = true
+                    entries["raw/" + safeName(file.name)] = sanitizeText(file.readBytes())
+                }
+                "trip" -> {
+                    hasTrip = true
+                    val csv = sanitizeTripCsv(file.readText(Charsets.UTF_8))
+                    val baseName = safeName(file.nameWithoutExtension)
+                    entries["viaggio/$baseName.csv"] = csv.toByteArray(Charsets.UTF_8)
+                    entries["viaggio/$baseName.json"] = tripJsonFromCsv(csv).toByteArray(Charsets.UTF_8)
+                }
+                "ecu" -> {
+                    hasEcu = true
+                    entries["ecu/" + safeName(file.name)] = sanitizeJson(file.readBytes())
+                }
+                else -> entries["altri/" + safeName(file.name)] = sanitizeText(file.readBytes())
+            }
+            included += JSONObject().put("kind", attachment.kind).put("file_name", file.name)
+                .put("label", attachment.label)
+        }
+        val exportedAt = wallClock()
+        val summary = summary()
+        val manifestFiles = JSONArray()
+        entries.forEach { (name, bytes) ->
+            manifestFiles.put(JSONObject().put("path", name).put("bytes", bytes.size)
+                .put("sha256", sha256(bytes)))
+        }
+        val manifest = JSONObject()
+            .put("schema", 1).put("format", "sky-d-session-zip")
+            .put("session_id", id).put("started_utc_ms", startedUtcMs)
+            .put("exported_utc_ms", exportedAt)
+            .put("app", JSONObject().put("name", "Sky-D Cockpit").put("version", appVersion)
+                .put("version_code", appVersionCode).put("build", build).put("commit", commit))
+            .put("android", LogRedaction.json(androidInfo))
+            .put("counts", JSONObject().put("events", summary.eventCount)
+                .put("errors", summary.errorCount).put("obd_commands", summary.commandCount)
+                .put("dropped_after_truncation", droppedCount.get()))
+            .put("truncated", truncated).put("session_limit_bytes", maxSessionBytes)
+            .put("attachments", JSONArray(included))
+            .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu))
+            .put("privacy", JSONObject().put("gps_included", false).put("vin_included", false)
+                .put("bluetooth_mac_included", false)
+                .put("warning", "Il RAW contiene dati diagnostici del veicolo: condividere solo con chi deve analizzarli"))
+            .put("files", manifestFiles)
+            .put("manifest_checksum_note", "SHA-256 calcolati per tutti i file elencati; manifest.json non include il proprio checksum")
+        val summaryText = buildString {
+            appendLine("Sky-D Cockpit · sessione $id")
+            appendLine("Inizio: ${iso(startedUtcMs)}")
+            appendLine("Export: ${iso(exportedAt)}")
+            appendLine("App: $appVersion (codice $appVersionCode), build $build, commit $commit")
+            appendLine("Eventi: ${summary.eventCount}; comandi OBD: ${summary.commandCount}; errori: ${summary.errorCount}")
+            appendLine("RAW: ${if (hasRaw) "presente" else "non presente"}")
+            appendLine("Viaggio JSON/CSV: ${if (hasTrip) "presente, senza coordinate GPS" else "non registrato in questa sessione"}")
+            appendLine("ECU HS/MS/Mazda: ${if (hasEcu) "presente" else "non registrata in questa sessione"}")
+            if (truncated) appendLine("ATTENZIONE: log troncato al limite di ${maxSessionBytes} byte")
+            appendLine("Privacy: niente GPS, VIN o MAC Bluetooth completo. Il RAW contiene dati del veicolo.")
+            appendLine("Per Antonio: invia questo ZIP a Giacomina; non servono altri export separati.")
+        }
+        ZipOutputStream(outputStream.buffered()).use { zip ->
+            fun add(name: String, bytes: ByteArray) {
+                val entry = ZipEntry(name)
+                entry.time = exportedAt
+                zip.putNextEntry(entry)
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+            add("manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
+            add("riepilogo.txt", summaryText.toByteArray(Charsets.UTF_8))
+            entries.forEach { (name, bytes) -> add(name, bytes) }
+        }
+        synchronized(this) {
+            exported = true
+            writeMeta()
+        }
+        log("export_all_completed", mapOf("bytes" to summary.bytes, "has_raw" to hasRaw,
+            "has_trip" to hasTrip, "has_ecu" to hasEcu))
+        flush()
+    }
+
+    fun close() {
+        if (closed) return
+        flush(sync = true)
+        closed = true
+        writer.shutdown()
+        writer.awaitTermination(5, TimeUnit.SECONDS)
+        runCatching { output?.close() }
+    }
+
+    companion object {
+        private val processCounter = AtomicLong(0)
+        const val DEFAULT_MAX_SESSION_BYTES = 25L * 1024 * 1024
+        const val DEFAULT_MAX_TOTAL_BYTES = 100L * 1024 * 1024
+        const val DEFAULT_MAX_SESSIONS = 10
+
+        fun create(
+            root: File, appVersion: String, appVersionCode: Int, build: String, commit: String,
+            androidInfo: JSONObject = JSONObject(),
+            maxSessionBytes: Long = DEFAULT_MAX_SESSION_BYTES,
+            wallClock: () -> Long = System::currentTimeMillis,
+            elapsedClock: () -> Long = { System.nanoTime() / 1_000_000 }
+        ): SessionLogger {
+            root.mkdirs()
+            val started = wallClock()
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).apply {
+                timeZone = TimeZone.getDefault()
+            }.format(Date(started))
+            val id = stamp + "-%06d-".format(Locale.ROOT, processCounter.incrementAndGet()) +
+                UUID.randomUUID().toString().take(8)
+            val logger = SessionLogger(root, File(root, id), id, started, elapsedClock(), appVersion,
+                appVersionCode, build, commit, androidInfo, maxSessionBytes, wallClock, elapsedClock)
+            logger.writeMeta()
+            logger.log("app_open", mapOf(
+                "app_version" to appVersion, "app_version_code" to appVersionCode,
+                "build" to build, "commit" to commit, "android" to androidInfo,
+                "automatic_vehicle_connection" to false
+            ))
+            logger.flush()
+            return logger
+        }
+
+        fun openExisting(
+            root: File, directory: File, appVersion: String, appVersionCode: Int,
+            build: String, commit: String, androidInfo: JSONObject = JSONObject(),
+            maxSessionBytes: Long = DEFAULT_MAX_SESSION_BYTES,
+            wallClock: () -> Long = System::currentTimeMillis,
+            elapsedClock: () -> Long = { System.nanoTime() / 1_000_000 }
+        ): SessionLogger? {
+            val metaFile = File(directory, "session.json")
+            if (!metaFile.isFile) return null
+            val meta = runCatching { JSONObject(metaFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
+            return SessionLogger(root, directory, meta.optString("session_id", directory.name),
+                meta.optLong("started_utc_ms", directory.lastModified()), elapsedClock(),
+                meta.optString("app_version", appVersion), meta.optInt("app_version_code", appVersionCode),
+                meta.optString("build", build), meta.optString("commit", commit), androidInfo,
+                maxSessionBytes, wallClock, elapsedClock)
+        }
+
+        fun sessionDirectories(root: File): List<File> = root.listFiles().orEmpty()
+            .filter { it.isDirectory && File(it, "session.json").isFile }
+            .sortedByDescending { it.name }
+
+        fun retention(
+            root: File, activeId: String?, maxSessions: Int = DEFAULT_MAX_SESSIONS,
+            maxTotalBytes: Long = DEFAULT_MAX_TOTAL_BYTES
+        ): List<String> {
+            val dirs = sessionDirectories(root).toMutableList()
+            val deleted = mutableListOf<String>()
+            fun total() = dirs.sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            fun exported(dir: File) = runCatching {
+                JSONObject(File(dir, "session.json").readText()).optBoolean("exported", false)
+            }.getOrDefault(false)
+            while (dirs.size > maxSessions || total() > maxTotalBytes) {
+                val protectedIds = setOfNotNull(activeId, dirs.firstOrNull { it.name != activeId }?.name)
+                val candidate = dirs.asReversed().firstOrNull { it.name !in protectedIds && exported(it) }
+                    ?: dirs.asReversed().firstOrNull { it.name !in protectedIds }
+                    ?: break
+                if (candidate.deleteRecursively()) {
+                    deleted += candidate.name
+                    dirs.remove(candidate)
+                } else break
+            }
+            return deleted
+        }
+
+        fun deleteOld(root: File, activeId: String?): Int {
+            val dirs = sessionDirectories(root)
+            val keep = setOfNotNull(activeId, dirs.firstOrNull { it.name != activeId }?.name)
+            return dirs.count { it.name !in keep && it.deleteRecursively() }
+        }
+
+        fun exportFileName(startedUtcMs: Long): String {
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date(startedUtcMs))
+            return "SkyD-Sessione-$stamp.zip"
+        }
+
+        internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(Locale.ROOT, it) }
+
+        private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.ROOT)
+            .format(Date(ms))
+
+        private fun safeName(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+        private fun sanitizeText(bytes: ByteArray): ByteArray =
+            LogRedaction.text(bytes.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+
+        private fun sanitizeJson(bytes: ByteArray): ByteArray = runCatching {
+            LogRedaction.json(JSONObject(bytes.toString(Charsets.UTF_8))).toString(2)
+        }.getOrElse { LogRedaction.text(bytes.toString(Charsets.UTF_8)) }.toByteArray(Charsets.UTF_8)
+
+        internal fun sanitizeTripCsv(csv: String): String {
+            val lines = csv.lineSequence().filter { it.isNotEmpty() }.toList()
+            if (lines.isEmpty()) return ""
+            val header = lines.first().split(',')
+            val keep = header.indices.filter { header[it] !in setOf("latitude", "longitude", "accuracy_m") }
+            return lines.joinToString("\n") { line ->
+                val cells = line.split(',')
+                keep.joinToString(",") { index -> cells.getOrElse(index) { "" } }
+            } + "\n"
+        }
+
+        internal fun tripJsonFromCsv(csv: String): String {
+            val out = ByteArrayOutputStream()
+            val temp = File.createTempFile("sky-d-trip", ".csv")
+            try {
+                temp.writeText(csv, Charsets.UTF_8)
+                exportTrip(temp, out, true)
+                return out.toString("UTF-8")
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+}

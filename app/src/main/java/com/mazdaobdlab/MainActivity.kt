@@ -30,12 +30,17 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppSessionLog.start(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF67E6CE), background = Color(0xFF0B151D)
             )) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Lab() } }
         }
     }
+
+    override fun onStart() { super.onStart(); AppSessionLog.log("app_foreground") }
+    override fun onStop() { AppSessionLog.log("app_background"); AppSessionLog.flush(sync = true); super.onStop() }
+    override fun onDestroy() { AppSessionLog.log("activity_destroyed", mapOf("finishing" to isFinishing)); AppSessionLog.flush(sync = true); super.onDestroy() }
 
     @SuppressLint("MissingPermission")
     @Composable
@@ -95,7 +100,31 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        var sessionLogTick by remember { mutableLongStateOf(0L) }
+        var pendingSessionExport by rememberSaveable { mutableStateOf("current") }
+        var sessionExportMessage by remember { mutableStateOf("") }
+        LaunchedEffect(Unit) { while (true) { sessionLogTick++; delay(1000L) } }
+        val allExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri == null) {
+                AppSessionLog.log("export_all_cancelled", mapOf("target" to pendingSessionExport))
+            } else scope.launch {
+                sessionExportMessage = withContext(Dispatchers.IO) { runCatching {
+                    val target = if (pendingSessionExport == "previous") AppSessionLog.openPrevious() else AppSessionLog.current()
+                    requireNotNull(target) { "Sessione non disponibile" }
+                    try {
+                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { target.exportZip(it) }
+                    } finally {
+                        if (pendingSessionExport == "previous") target.close()
+                    }
+                    "ZIP completo esportato"
+                }.getOrElse { error ->
+                    AppSessionLog.log("ui_error", mapOf("action" to "export_all", "error" to (error.message ?: "export failed")))
+                    "Errore esportazione ZIP"
+                } }
+            }
+        }
         fun stop(message: String) {
+            AppSessionLog.log("live_disconnect_requested", mapOf("message" to message, "source" to source))
             session?.cancel()
             transport?.close()
             transport = null
@@ -122,7 +151,7 @@ class MainActivity : ComponentActivity() {
             status = message
         }
         LifecycleStartEffect(Unit) {
-            onStopOrDispose { stop("Sessione chiusa") }
+            onStopOrDispose { AppSessionLog.log("live_lifecycle_stop"); stop("Sessione chiusa") }
         }
         DisposableEffect(session, tab) {
             if (session != null && tab == 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -130,20 +159,28 @@ class MainActivity : ComponentActivity() {
             onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         fun refresh() {
+            AppSessionLog.log("bluetooth_device_list_requested")
             devices = emptyList()
             status = try {
                 val adapter = getSystemService(BluetoothManager::class.java)?.adapter
                 if (adapter?.isEnabled != true) "Bluetooth spento o assente"
                 else {
                     devices = adapter.bondedDevices.map { (it.name.orEmpty() + " • " + it.address.takeLast(5)) to it }
+                    AppSessionLog.log("bluetooth_bonded_devices", mapOf("count" to devices.size, "adapter_enabled" to true))
                     if (devices.isEmpty()) "Associa ELM327 nelle impostazioni Android" else "Seleziona ELM327"
                 }
-            } catch (_: SecurityException) { "Permesso Bluetooth revocato" }
+            } catch (_: SecurityException) {
+                AppSessionLog.log("ui_error", mapOf("action" to "bluetooth_list", "error" to "permission_revoked"))
+                "Permesso Bluetooth revocato"
+            }
         }
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            AppSessionLog.log("bluetooth_permission_result", mapOf("granted" to it))
             if (it) refresh() else status = "Accesso Bluetooth negato"
         }
         fun start(device: BluetoothDevice?) {
+            AppSessionLog.log(if (device == null) "simulator_start_requested" else "bluetooth_connect_requested",
+                if (device == null) mapOf("source" to "SIM") else mapOf("device" to LogRedaction.maskDevice(device.name, device.address)))
             stop("Inizializzazione e scansione PID…")
             devices = emptyList()
             val elm = device?.let { Elm(it) }
@@ -158,6 +195,8 @@ class MainActivity : ComponentActivity() {
                 .put("session_utc_ms", stamp).put("profile", if (fast) "focus" else "full")
                 .put("utc_ms", System.currentTimeMillis())
             rawFile = log
+            AppSessionLog.attach("raw", log, "RAW connessione $origin")
+            AppSessionLog.log("live_start", mapOf("source" to origin, "profile" to if (fast) "focus" else "full", "raw_file" to log.name))
             val stats = mutableMapOf<Int, PidObservation>()
             var measured = BenchmarkSummary()
             benchmark = measured
@@ -167,6 +206,11 @@ class MainActivity : ComponentActivity() {
                 fun record(raw: String?, error: String?) {
                     val latency = SystemClock.elapsedRealtime() - start
                     if (cmd.startsWith("01") && cmd.length == 4) measured = measured.add(latency, raw, error)
+                    AppSessionLog.log("obd_command", mapOf(
+                        "source" to origin, "phase" to if (LiveDiesel.permitted(cmd)) "mazda_dpf_live" else "live",
+                        "command" to cmd, "raw" to raw, "error" to error, "latency_ms" to latency,
+                        "command_elapsed_ms" to start
+                    ))
                     if (log.length() < 20_000_000L) log.appendText(rawRow().put("elapsed_ms", start).put("latency_ms", latency).put("command", cmd).put("raw", raw ?: JSONObject.NULL).put("error", error ?: JSONObject.NULL).also { if (LiveDiesel.permitted(cmd)) it.put("phase", "mazda_dpf_live") }.toString()+"\n")
                 }
                 val raw = try { underlying(cmd) } catch (e: Exception) { record(null, e.message ?: "Errore"); throw e }
@@ -181,6 +225,8 @@ class MainActivity : ComponentActivity() {
                 try {
                     val (ids, voltage) = withContext(Dispatchers.IO) {
                         elm?.connect { cmd, reply ->
+                            AppSessionLog.log("obd_command", mapOf("source" to origin, "phase" to "setup",
+                                "command" to cmd, "raw" to reply, "error" to null))
                             log.appendText(rawRow().put("elapsed_ms", SystemClock.elapsedRealtime()).put("command", cmd).put("raw", reply).put("phase", "setup").toString()+"\n")
                         }
                         if (elm != null) query("ATI")
@@ -191,6 +237,8 @@ class MainActivity : ComponentActivity() {
                     adapterVoltage = voltage
                     check(ids.isNotEmpty()) { "Nessuna bitmap PID valida" }
                     supported = ids
+                    AppSessionLog.log("supported_pids", mapOf("source" to origin, "count" to ids.size,
+                        "pids" to ids.sorted().map { "%02X".format(it) }, "adapter_voltage" to voltage))
                     source = if (elm == null) "SIM" else "OBD"
                     status = "Scansione • ${ids.size} PID"
                     val plan = ScanPlan(ids, fast)
@@ -198,6 +246,7 @@ class MainActivity : ComponentActivity() {
                     var nextDieselAt = 0L
                     while (isActive) {
                         if (request) {
+                            AppSessionLog.log("dtc_read_started")
                             dtc = withContext(Dispatchers.IO) {
                                 mapOf("03" to "Memorizzati", "07" to "Pendenti", "0A" to "Permanenti")
                                     .entries.joinToString("\n") { (cmd, label) ->
@@ -205,6 +254,7 @@ class MainActivity : ComponentActivity() {
                                         label + " • " + (codes?.joinToString()?.ifEmpty { "nessuno" } ?: "risposta non disponibile")
                                     }
                             }
+                            AppSessionLog.log("dtc_read_completed", mapOf("result" to dtc))
                             request = false
                         }
                         val batch = withContext(Dispatchers.IO) {
@@ -277,9 +327,20 @@ class MainActivity : ComponentActivity() {
                         @Suppress("UNCHECKED_CAST")
                         dieselFresh = batch[6] as Map<Diesel, Double>
                         dieselPollOk = batch[8] as Boolean
+                        val now = SystemClock.elapsedRealtime()
+                        AppSessionLog.log("decoded_snapshot", mapOf(
+                            "source" to source, "cycle" to cycle,
+                            "values" to values.mapKeys { Obd.command(it.key) },
+                            "signals" to signals,
+                            "diesel_fresh" to dieselFresh.mapKeys { it.key.name },
+                            "diesel_issues" to dieselIssues.mapKeys { it.key.name },
+                            "diesel_poll_ok" to dieselPollOk,
+                            "period_ms" to period, "adapter_voltage" to adapterVoltage,
+                            "quality" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.quality.name },
+                            "age_ms" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.ageMs(now) }
+                        ))
                         observations = stats.toMap()
                         benchmark = measured
-                        val now = SystemClock.elapsedRealtime()
                         dieselFreshTick = if (batch[7] as Boolean) now else 0L
                         val restoreIssue = batch[9] as String
                         if (restoreIssue.isNotEmpty()) throw IllegalStateException(restoreIssue)
@@ -288,7 +349,10 @@ class MainActivity : ComponentActivity() {
                         delay(if (elm == null) 1000L else plan.delayMs)
                     }
                 } catch (e: Exception) {
-                    if (isActive) stop(e.message ?: "Connessione interrotta")
+                    if (isActive) {
+                        AppSessionLog.log("live_error", mapOf("error" to (e.message ?: "Connessione interrotta")))
+                        stop(e.message ?: "Connessione interrotta")
+                    }
                 } finally { elm?.close() }
             }
             session?.start()
@@ -296,6 +360,35 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
             Text("Sky-D Cockpit v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
             Text("Build ${BuildConfig.BUILD_NUMBER} · ${BuildConfig.COMMIT} · codice ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
+            val sessionLogger = AppSessionLog.current()
+            if (sessionLogger != null) {
+                val summary = remember(sessionLogTick) { sessionLogger.summary() }
+                val durationSec = sessionLogger.durationMs() / 1000
+                LabCard {
+                    Text("Log sessione attivo", style = MaterialTheme.typography.titleMedium)
+                    Text("Durata ${durationSec / 60}:${(durationSec % 60).toString().padStart(2, '0')} · ${summary.eventCount} eventi · ${summary.bytes / 1024} KB · ${AppSessionLog.sessionCount()} sessioni (${AppSessionLog.totalBytes() / 1024} KB)",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = {
+                        pendingSessionExport = "current"
+                        AppSessionLog.log("export_all_button", mapOf("target" to "current"))
+                        allExporter.launch(SessionLogger.exportFileName(sessionLogger.startedUtcMs))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Esporta tutto per Giacomina") }
+                    if (AppSessionLog.previousDirectory() != null) {
+                        OutlinedButton(onClick = {
+                            pendingSessionExport = "previous"
+                            AppSessionLog.log("export_all_button", mapOf("target" to "previous"))
+                            allExporter.launch("SkyD-Sessione-precedente.zip")
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta ultima sessione precedente") }
+                    }
+                    TextButton(onClick = {
+                        val deleted = AppSessionLog.deleteOld()
+                        sessionExportMessage = if (deleted > 0) "Eliminate $deleted sessioni vecchie" else "Nessuna sessione vecchia da eliminare"
+                    }) { Text("Cancella log vecchi") }
+                    Text("ZIP con eventi, RAW, viaggio ed ECU della sessione. Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage)
+                }
+            }
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
                 "OBD" -> "OBD  ·  sola lettura"
@@ -304,12 +397,12 @@ class MainActivity : ComponentActivity() {
             if (session != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text((if (focus) "Ripresa" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
                     Modifier.weight(1f), color = muted, style = MaterialTheme.typography.labelMedium)
-                TextButton(onClick = { stop("Disconnesso") }) { Text("Disconnetti") }
+                TextButton(onClick = { AppSessionLog.log("disconnect_button"); stop("Disconnesso") }) { Text("Disconnetti") }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0 to "Live", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
-                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) })
+                    FilterChip(selected = tab == i, onClick = { AppSessionLog.log("tab_changed", mapOf("from" to tab, "to" to i, "name" to name)); tab = i }, label = { Text(name) })
                 }
             }
             val scroll = rememberScrollState()
@@ -322,14 +415,15 @@ class MainActivity : ComponentActivity() {
                 if (session == null && tab == 0) {
                     Text("Profilo di acquisizione", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !focus, onClick = { focus = false }, label = { Text("Completo") })
-                        FilterChip(selected = focus, onClick = { focus = true }, label = { Text("Ripresa") })
+                        FilterChip(selected = !focus, onClick = { focus = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "full")) }, label = { Text("Completo") })
+                        FilterChip(selected = focus, onClick = { focus = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "focus")) }, label = { Text("Ripresa") })
                     }
                     Text(if (focus) "Priorità a pedale, coppia, turbo e rail. Altri PID a rotazione, con campi vuoti tra letture."
                         else "Tutti i canali decodificabili per ciclo. Un PID extra a rotazione.",
                         color = muted, style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
+                            AppSessionLog.log("bluetooth_button", mapOf("permission" to Elm.hasPermission(this@MainActivity)))
                             if (Elm.hasPermission(this@MainActivity)) refresh()
                             else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
                         }) { Text("Bluetooth") }
@@ -353,7 +447,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = { categoryMenu = true }) { Text("$category • ${filtered.size}/${supported.size}") }
                         DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
                             PidCatalog.categories(supported).forEach { item ->
-                                DropdownMenuItem(text = { Text(item) }, onClick = { category = item; categoryMenu = false })
+                                DropdownMenuItem(text = { Text(item) }, onClick = { category = item; categoryMenu = false; AppSessionLog.log("pid_category_changed", mapOf("category" to item)) })
                             }
                         }
                     }
@@ -399,7 +493,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Button(onClick = { rawFile?.let { pendingLog = it.name; exporter.launch(it.name) } }) { Text("Esporta RAW JSONL") }
+                            Button(onClick = { rawFile?.let { AppSessionLog.log("export_single_requested", mapOf("kind" to "raw", "file_name" to it.name)); pendingLog = it.name; exporter.launch(it.name) } }) { Text("Esporta RAW JSONL") }
                             Text("Può includere dati diagnostici identificativi. Limite 20 MB per sessione.",
                                 color = muted, style = MaterialTheme.typography.bodySmall)
                             if (exportMessage.isNotEmpty()) Text(exportMessage)
@@ -407,6 +501,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Text("DTC standard  ·  03 / 07 / 0A", style = MaterialTheme.typography.titleMedium)
                     Button(enabled = source.isNotEmpty() && !request, onClick = {
+                        AppSessionLog.log("dtc_button")
                         dtc = "Lettura in corso…"
                         request = true
                     }) { Text("Leggi codici DTC") }

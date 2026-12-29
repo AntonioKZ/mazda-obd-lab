@@ -1,6 +1,10 @@
-# Sky-D Cockpit · 1.2.0
+# Sky-D Cockpit · 1.3.0
 
 Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.
+
+Novità 1.3.0: all’apertura parte automaticamente un log di sessione persistente, senza collegarsi all’auto. Registra azioni, lifecycle, comandi/risposte RAW, valori decodificati, DTC, viaggio ed ECU collegati alla sessione. Il pulsante grande **Esporta tutto per Giacomina** crea un unico ZIP `SkyD-Sessione-YYYYMMDD-HHmm.zip` con `manifest.json`, `riepilogo.txt`, `eventi.jsonl`, RAW, viaggio JSON/CSV senza GPS ed ECU se presenti, con SHA-256 nel manifest. Restano gli export singoli. Conserva al massimo 10 sessioni/100 MB, proteggendo sessione attiva e precedente; limite 25 MB per sessione con marker di troncamento.
+
+**Uso per Antonio:** apri l’app, fai la prova, premi **Esporta tutto per Giacomina**, salva lo ZIP e invialo in chat. Non servono altri file separati. Se l’app si è chiusa, alla riapertura puoi esportare anche l’ultima sessione precedente.
 
 Novità 1.2.0: parser ELM CAF multi-frame corretto sul formato reale del V-Linker (EGR A/B, boost comandato, VGT, EGT1–4, Δp DPF standard e MAF ora visibili), `220380` a 4 byte accettato come indicatore bit 0/1 senza semantica inventata, nuovi PID supportati decodificati in dashboard/export (schema viaggio 4), `018C`/`0192` solo RAW, polling a livelli, simulatore CAF con padding, export ECU schema 2 con inventario moduli ed EPB/CMU esplicitamente non indirizzati. Odometro PCM confermato fisicamente; prova 1.2.0 su veicolo ancora da eseguire.
 
@@ -29,7 +33,7 @@ Questa variante debug può essere installata accanto a Mazda OBD Lab 2.2.x. Ha u
 - **Live → Ripresa** per studiare la risposta del motore. Scegli **Completo** per includere tutti i canali decodificabili disponibili in ogni ciclo. Controlla il periodo misurato e le maschere del veicolo prima di interpretare i dati.
 
 ## Registrazione
-In **Live** scegli Completo o Ripresa prima di avviare Bluetooth o Simulatore. In **Motore** confronta i valori richiesti e rilevati dalla ECU, quando disponibili. **Viaggi** registra in primo piano anche cambiando scheda. Termina il viaggio, disconnettiti e apri **Diagnosi** per salvare il file RAW della sessione. **PID** mostra i dettagli durante il collegamento.
+In **Live** scegli Completo o Ripresa prima di avviare Bluetooth o Simulatore. In **Motore** confronta i valori richiesti e rilevati dalla ECU, quando disponibili. **Viaggi** registra in primo piano anche cambiando scheda. Alla fine usa **Esporta tutto per Giacomina**; gli export singoli RAW/viaggio/ECU restano disponibili. **PID** mostra i dettagli durante il collegamento.
 La configurazione del veicolo e i valori dei canali sono da verificare fisicamente. I dati dei viaggi e i log restano privati sul dispositivo. Esporta i viaggi prima di sostituire una build con firma diversa.
 
 ## Note della prima versione

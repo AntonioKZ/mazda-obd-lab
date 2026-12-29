@@ -36,6 +36,7 @@ internal fun MazdaResults(scan: Scan, files: List<File>, editable: Boolean, save
         if (delta != null) Text("PCM − quadro   ${delta.fmt(0)} km", color = if (delta == 0.0) aqua else amber)
         if (changed || saving) {
             Button(onClick = {
+                AppSessionLog.log("dash_odometer_save_requested", mapOf("dash_km" to entered, "pcm_km" to pcm.value))
                 saving = true
                 scope.launch {
                     try {
@@ -68,7 +69,7 @@ internal fun MazdaResults(scan: Scan, files: List<File>, editable: Boolean, save
         }
         Text("Il bit può tornare a zero in sosta. Da solo non documenta la fine o l’interruzione di una rigenerazione. OIL_DIL_CNT è un contatore sperimentale, senza conversione in percentuale.",
             color = muted, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { show = !show }) { Text(if (show) "Nascondi risposte" else "Mostra richieste e risposte RAW") }
+        TextButton(onClick = { show = !show; AppSessionLog.log("ecu_raw_toggle", mapOf("shown" to show)) }) { Text(if (show) "Nascondi risposte" else "Mostra richieste e risposte RAW") }
         if (show) for (row in scan.rows) {
             Text("${row.step.request}   ·   ${row.ms} ms\n${row.raw.take(180)}",
                 color = ice, style = MaterialTheme.typography.bodySmall)

@@ -29,6 +29,7 @@ internal fun ScannerPanel() {
                 label = { Text("Testo del report") }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth()
             )
             Button(enabled = pasted.isNotBlank() && !busy, onClick = {
+                AppSessionLog.log("car_scanner_report_analysis_started", mapOf("chars" to pasted.length, "text_included" to false))
                 val input = pasted
                 busy = true
                 scope.launch {
@@ -37,6 +38,9 @@ internal fun ScannerPanel() {
                     if (result == null || result.entries.isEmpty())
                         hint = "Nessuna voce riconosciuta. Verifica lingua e formato."
                     else {
+                        AppSessionLog.log("car_scanner_report_analysed", mapOf("entries" to result.entries.size,
+                            "duplicates" to result.duplicates,
+                            "codes" to result.entries.map { it.code + ":" + it.finding.name }))
                         report = result
                         pasted = ""
                         hint = ""
@@ -55,7 +59,7 @@ internal fun ScannerPanel() {
                     color = if (kind == Finding.CYCLE) amber else ice)
                 if (kind == Finding.INCOMPLETE) {
                     Text("Test incompleto. L’esito di guasto non è indicato.", color = muted)
-                    TextButton(onClick = { showIncomplete = !showIncomplete }) {
+                    TextButton(onClick = { showIncomplete = !showIncomplete; AppSessionLog.log("car_scanner_incomplete_toggle", mapOf("shown" to showIncomplete)) }) {
                         Text(if (showIncomplete) "Riduci elenco" else "Mostra codici")
                     }
                     if (!showIncomplete) continue
@@ -68,7 +72,7 @@ internal fun ScannerPanel() {
             }
             Text("Lo stato si riferisce alla scansione incollata. Conserva il report originale.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { report = null; showIncomplete = false }) { Text("Nuovo report") }
+            OutlinedButton(onClick = { report = null; showIncomplete = false; AppSessionLog.log("car_scanner_report_closed") }) { Text("Nuovo report") }
         }
     }
 }

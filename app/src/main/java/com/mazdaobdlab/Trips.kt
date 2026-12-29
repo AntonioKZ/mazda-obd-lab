@@ -103,6 +103,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { active = null }
     val permission = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         gps = it[ACCESS_FINE_LOCATION] == true
+        AppSessionLog.log("gps_permission_result", mapOf("granted" to gps))
         if (!gps) message = "Posizione precisa non concessa. GPS disattivato."
     }
     DisposableEffect(active, gps, source) {
@@ -119,7 +120,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
                 require(context.checkSelfPermission(ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
                 require(manager != null && manager.isProviderEnabled(LocationManager.GPS_PROVIDER))
                 manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener)
-            }.onFailure { gps = false; message = "GPS non disponibile" }
+            }.onFailure { gps = false; message = "GPS non disponibile"; AppSessionLog.log("ui_error", mapOf("action" to "gps", "error" to "unavailable")) }
         }
         onDispose {
             runCatching { manager?.removeUpdates(listener) }
@@ -165,6 +166,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         } catch (e: java.io.IOException) {
             active = null
             message = "Scrittura non riuscita. Viaggio interrotto."
+            AppSessionLog.log("trip_write_error", mapOf("error" to (e.message ?: "io")))
         }
     }
 
@@ -178,6 +180,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         ) { uri ->
             val file = File(folder, pending)
             if (uri != null) scope.launch {
+                AppSessionLog.log("export_single_requested", mapOf("kind" to "trip", "format" to ext, "file_name" to pending))
                 message = runCatching {
                     withContext(Dispatchers.IO) {
                         requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
@@ -198,6 +201,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         Text("Viaggi", style = MaterialTheme.typography.titleLarge)
         if (source == "OBD") Row {
             Switch(checked = gps, onCheckedChange = {
+                AppSessionLog.log("gps_toggle", mapOf("enabled" to it, "coordinates_in_session_zip" to false))
                 if (it) permission.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
                 else gps = false
             })
@@ -205,11 +209,17 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         }
         if (source.isEmpty()) Text("Per registrare, apri Live e collegati oppure avvia il simulatore.")
         Button(enabled = source.isNotEmpty() && marker == null, onClick = {
-            if (active != null) active = null else {
+            if (active != null) {
+                AppSessionLog.log("trip_stopped", mapOf("file_name" to active?.name, "summary" to summary, "markers" to markers))
+                active?.let { AppSessionLog.attach("trip", it, "Viaggio ${it.name}") }
+                active = null
+            } else {
                 val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
                 selected = "$stamp-$source.csv"
                 start = SystemClock.elapsedRealtime()
                 active = File(folder, selected)
+                AppSessionLog.attach("trip", active!!, "Viaggio $selected")
+                AppSessionLog.log("trip_started", mapOf("source" to source, "file_name" to selected, "gps_enabled" to gps))
                 message = ""
                 summary = ""
             }
@@ -230,6 +240,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
                         DropdownMenuItem(text = { Text(file.name) }, onClick = {
                             selected = file.name
                             menu = false
+                            AppSessionLog.log("trip_selected", mapOf("file_name" to file.name))
                         })
                     }
                 }
@@ -238,7 +249,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             Row {
                 exportButton(false)
                 exportButton(true)
-                TextButton(onClick = { deleting = true }) { Text("Elimina") }
+                TextButton(onClick = { deleting = true; AppSessionLog.log("trip_delete_requested", mapOf("file_name" to selected)) }) { Text("Elimina") }
             }
         }
         if (message.isNotEmpty()) Text(message)
@@ -257,8 +268,9 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
                 deleting = false
                 val file = File(folder, selected)
                 scope.launch {
-                    message = if (withContext(Dispatchers.IO) { lock.withLock { file.delete() } })
-                        "Viaggio eliminato" else "Eliminazione non riuscita"
+                    val deleted = withContext(Dispatchers.IO) { lock.withLock { file.delete() } }
+                    AppSessionLog.log("trip_deleted", mapOf("file_name" to file.name, "deleted" to deleted))
+                    message = if (deleted) "Viaggio eliminato" else "Eliminazione non riuscita"
                     refresh()
                 }
             }) { Text("Elimina") }
