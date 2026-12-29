@@ -10,7 +10,7 @@ android {
  }
  buildFeatures { compose true; buildConfig true }
  kotlinOptions { jvmTarget = '17' }
- defaultConfig { applicationId 'com.antonio.skydcockpit'; minSdk 26; targetSdk 35; versionCode 13; versionName '1.5.4'
+ defaultConfig { applicationId 'com.antonio.skydcockpit'; minSdk 26; targetSdk 35; versionCode 14; versionName '1.5.5'
    buildConfigField 'String', 'BUILD_NUMBER', '"'+(System.getenv('GITHUB_RUN_NUMBER') ?: System.getenv('SKYD_BUILD_NUMBER') ?: 'dev')+'"'
    buildConfigField 'String', 'COMMIT', '"'+(System.getenv('GITHUB_SHA') ?: System.getenv('SKYD_COMMIT') ?: 'uncommitted').take(7)+'"'
  }

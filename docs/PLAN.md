@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.5.5 · Potenza, grafici, icona
+- Modello potenza fuel-LHV/rendimento variabile con controlli aria/dinamica, incertezza e calibrazione; Grafici temporali fullscreen; adaptive icon. Prova HONOR/veicolo resta verdetto.
+
 ## Sky-D Cockpit 1.5.4 · Sport motorsport colorata
 Obiettivo: grafica tachimetri più bella/colorata ispirata dashboard motorsport senza perdere fullscreen senza scroll/tagli. Gauge Compose Canvas: arco spesso con zone normale verde/ciano, attenzione giallo/arancio, limite rosso, blu freddo temperature, tacche/numeri scala, lancetta luminosa, mozzo, digitale grande, glow sobrio, carbonio scuro; marcia racing/shift-light; barre segmentate MAP/rail/pedale/EGT/DPF e Consumi coerente. Soglie prudenti dichiarate visive indicative, non limiti ufficiali/diagnosi; leggibilità sole/notte, età/qualità, niente animazioni pesanti. Accettazione: mock verticale/orizzontale, test layout/soglie/JVM/Python, APK stessa firma audit/packaging, commit/CI, prova HONOR verdetto.
 

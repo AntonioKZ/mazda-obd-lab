@@ -127,6 +127,21 @@ class MainActivity : ComponentActivity() {
         var lastFuelLevel by remember { mutableStateOf<Double?>(null) }
         var lastFlowLph by remember { mutableStateOf<Double?>(null) }
         var lastFlowSource by remember { mutableStateOf("portata non disponibile") }
+        var vehicleMassKg by remember { mutableDoubleStateOf(
+            consumptionPrefs.getFloat("vehicle_mass_kg", PowerModel.DEFAULT_MASS_KG.toFloat()).toDouble()) }
+        var powerCalibration by remember { mutableDoubleStateOf(
+            consumptionPrefs.getFloat("power_calibration", 1f).toDouble()) }
+        val powerTracker = remember { PowerTracker() }
+        var powerEstimate by remember { mutableStateOf<PowerEstimate?>(null) }
+        var powerPeakSessionKw by remember { mutableStateOf<Double?>(null) }
+        var powerPeakTripKw by remember { mutableStateOf<Double?>(null) }
+        var chartSamples by remember { mutableStateOf(emptyList<ChartSample>()) }
+        var chartMarkers by remember { mutableStateOf(emptyList<ChartMarker>()) }
+        var previousSpeedForAccel by remember { mutableStateOf<Double?>(null) }
+        var previousSpeedAt by remember { mutableLongStateOf(0L) }
+        var smoothedAcceleration by remember { mutableStateOf<Double?>(null) }
+        var lastRegenCountSeen by remember { mutableStateOf<Double?>(null) }
+        var lastRegenActiveSeen by remember { mutableStateOf(false) }
         val gearEstimator = remember {
             val centers = GearEstimator.DEFAULT_CENTERS.toMutableMap()
             centers.keys.forEach { gear ->
@@ -216,6 +231,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }.apply()
             }
+            fun freshBasic(id: Int): Double? = timedValues[id]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= 20_000 &&
+                    it.effectiveQuality(tick) != ValueQuality.INVALID }?.value
+            fun freshSignal(key: String, maxAgeMs: Long = 20_000): Double? = signalTimed[key]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= maxAgeMs &&
+                    it.effectiveQuality(tick) != ValueQuality.INVALID }?.value
+            fun freshDiesel(channel: Diesel): Double? = dieselTimed[channel]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= 45_000 &&
+                    it.effectiveQuality(tick) != ValueQuality.INVALID }?.value
+            val previousSpeed = previousSpeedForAccel
+            if (speed != null && previousSpeed != null && previousSpeedAt > 0) {
+                val dtSec = (tick - previousSpeedAt) / 1000.0
+                if (dtSec in 0.2..5.0) {
+                    val rawAccel = ((speed - previousSpeed) / 3.6 / dtSec).coerceIn(-6.0, 6.0)
+                    smoothedAcceleration = smoothedAcceleration?.let { it * 0.65 + rawAccel * 0.35 } ?: rawAccel
+                }
+            }
+            if (speed != null) { previousSpeedForAccel = speed; previousSpeedAt = tick }
+            val fuelGps = gpsFlow ?: directFlow?.let { it * 835.0 / 3600.0 }
+            val gearForPower = actualGear ?: gearEstimator.estimate(
+                freshBasic(0x0C), speed, freshBasic(0x49)).gear
+            val powerInput = PowerInput(
+                fuelGramsPerSecond = fuelGps,
+                mafGramsPerSecond = freshSignal("0166_maf_gps"),
+                rpm = freshBasic(0x0C), pedalPercent = freshBasic(0x49),
+                coolantC = freshBasic(0x05), speedKmh = speed,
+                accelerationMps2 = smoothedAcceleration,
+                mapKpa = freshSignal("0187_map_a_kpa"),
+                boostRequestedKpa = freshSignal("0170_cmd_kpa"),
+                railBar = freshSignal("016D_act_kpa")?.div(100.0),
+                gear = gearForPower, vehicleMassKg = vehicleMassKg,
+                calibrationFactor = powerCalibration
+            )
+            val rawPower = PowerModel.estimate(powerInput)
+            val smoothedPower = powerTracker.add(tick, rawPower)
+            powerEstimate = smoothedPower
+            powerPeakSessionKw = powerTracker.peakSessionKw
+            powerPeakTripKw = powerTracker.peakTripKw
+            AppSessionLog.log("power_estimate", rawPower.logFields() + mapOf(
+                "smoothed_engine_kw" to smoothedPower.engineKw,
+                "smoothed_engine_cv" to smoothedPower.engineCv,
+                "peak_session_kw" to powerTracker.peakSessionKw,
+                "peak_trip_kw" to powerTracker.peakTripKw,
+                "vehicle_mass_kg" to vehicleMassKg,
+                "calibration_factor" to powerCalibration,
+                "fuel_gps_input" to fuelGps,
+                "maf_gps_input" to powerInput.mafGramsPerSecond,
+                "rpm_input" to powerInput.rpm,
+                "pedal_percent_input" to powerInput.pedalPercent,
+                "coolant_c_input" to powerInput.coolantC,
+                "speed_kmh_input" to speed,
+                "acceleration_mps2_input" to smoothedAcceleration,
+                "map_kpa_input" to powerInput.mapKpa,
+                "boost_requested_kpa_input" to powerInput.boostRequestedKpa,
+                "rail_bar_input" to powerInput.railBar,
+                "gear_input" to gearForPower
+            ))
+            val regenCount = freshDiesel(Diesel.COUNT)
+            val regenActive = (freshSignal("018B_regen_active") ?: 0.0) > 0.0 ||
+                (freshDiesel(Diesel.FLAG) ?: 0.0) > 0.0
+            val newMarkers = mutableListOf<ChartMarker>()
+            if (regenActive && !lastRegenActiveSeen) newMarkers += ChartMarker(tick, "rigenerazione")
+            if (regenCount != null && lastRegenCountSeen != null && regenCount > lastRegenCountSeen!!)
+                newMarkers += ChartMarker(tick, "rigenerazione +1")
+            if (regenCount != null) lastRegenCountSeen = regenCount
+            lastRegenActiveSeen = regenActive
+            if (newMarkers.isNotEmpty()) chartMarkers = (chartMarkers + newMarkers).takeLast(200)
+            chartSamples = (chartSamples + ChartSample(tick, mapOf(
+                "power_kw" to smoothedPower.engineKw,
+                "power_cv" to smoothedPower.engineCv,
+                "wheel_kw" to smoothedPower.wheelKw,
+                "torque_nm" to smoothedPower.torqueNm,
+                "speed_kmh" to speed, "rpm" to freshBasic(0x0C),
+                "pedal_pct" to freshBasic(0x49), "gear" to gearForPower?.toDouble(),
+                "map_kpa" to freshSignal("0187_map_a_kpa"),
+                "boost_kpa" to freshSignal("0170_cmd_kpa"),
+                "rail_bar" to freshSignal("016D_act_kpa")?.div(100.0),
+                "egt_c" to freshSignal("0178_egt1_c"),
+                "coolant_c" to freshBasic(0x05), "oil_c" to freshBasic(0x5C),
+                "maf_gps" to freshSignal("0166_maf_gps"), "fuel_gps" to fuelGps,
+                "dpf_trigger_pct" to freshSignal("018B_regen_trigger_pct"),
+                "dpf_pm_g_l" to freshDiesel(Diesel.PM),
+                "dpf_distance_km" to freshDiesel(Diesel.DISTANCE)
+            ))).takeLast(20000)
             persistConsumption()
         }
         val allExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -714,7 +813,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         DisposableEffect(tab) {
-            val immersive = tab == 7 || tab == 8
+            val immersive = tab == 7 || tab == 8 || tab == 9
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.insetsController?.let { controller ->
                     if (immersive) {
@@ -744,7 +843,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (tab == 7 || tab == 8) {
+        if (tab == 7 || tab == 8 || tab == 9) {
             // Keep Trips composed (invisible) so an armed/active recording continues in fullscreen.
             tripsContent(false, false)
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(6.dp),
@@ -757,6 +856,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.height(36.dp)) { Text("‹ Schede") }
                     FilterChip(selected = tab == 7, onClick = { tab = 7 }, label = { Text("Sport") }, modifier = Modifier.height(36.dp))
                     FilterChip(selected = tab == 8, onClick = { tab = 8 }, label = { Text("Consumi") }, modifier = Modifier.height(36.dp))
+                    FilterChip(selected = tab == 9, onClick = { tab = 9 }, label = { Text("Grafici") }, modifier = Modifier.height(36.dp))
                     Text(when {
                         source == "SIM" -> "SIMULAZIONE"
                         source == "OBD" -> "OBD · " + when { coreOnly -> "Core"; focus -> "Diagnostico"; else -> "Completo" } +
@@ -779,8 +879,9 @@ class MainActivity : ComponentActivity() {
                             gearEstimator.estimate(timedValues[0x0C]?.value, timedValues[0x0D]?.value,
                                 timedValues[0x49]?.value),
                             actualTimed?.value?.toInt(), actualFresh,
-                            ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value))
-                    } else {
+                            ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value),
+                            powerEstimate, powerPeakSessionKw)
+                    } else if (tab == 8) {
                         val baselineStore = remember { BaselineStore(File(noBackupFilesDir, "baselines")) }
                         val baseline = remember(consumptionVersion) {
                             val all = baselineStore.list()
@@ -816,12 +917,34 @@ class MainActivity : ComponentActivity() {
                             onResetTrip = {
                                 logConsumption("before_trip_reset")
                                 previousTrip = tripConsumption.current()
-                                tripConsumption.reset(); persistConsumption()
+                                tripConsumption.reset(); powerTracker.resetTripPeak(); powerPeakTripKw = null; persistConsumption()
                             },
                             onResetRefuel = {
                                 logConsumption("before_refuel_reset"); refuelConsumption.reset(); persistConsumption()
+                            },
+                            power = powerEstimate,
+                            peakSessionKw = powerPeakSessionKw,
+                            peakTripKw = powerPeakTripKw,
+                            vehicleMassKg = vehicleMassKg,
+                            powerCalibration = powerCalibration,
+                            onPowerSettingsChanged = { mass, calibration ->
+                                vehicleMassKg = mass; powerCalibration = calibration
+                                consumptionPrefs.edit()
+                                    .putFloat("vehicle_mass_kg", mass.toFloat())
+                                    .putFloat("power_calibration", calibration.toFloat()).apply()
+                                AppSessionLog.log("power_settings_changed", mapOf(
+                                    "vehicle_mass_kg" to mass, "calibration_factor" to calibration))
                             }
                         )
+                    } else {
+                        ChartsPanel(chartSamples, chartMarkers, powerEstimate,
+                            powerPeakSessionKw, powerPeakTripKw) {
+                            val at = chartSamples.lastOrNull()?.elapsedMs ?: SystemClock.elapsedRealtime()
+                            chartMarkers = (chartMarkers + ChartMarker(at, "evento")).takeLast(200)
+                            AppSessionLog.log("symptom_marker", mapOf(
+                                "source" to "charts_panel", "chart_elapsed_ms" to at,
+                                "note" to "preventive_generic_marker"))
+                        }
                     }
                 }
             }
@@ -909,7 +1032,7 @@ class MainActivity : ComponentActivity() {
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(6 to "Guida", 0 to "Live", 7 to "Sport", 8 to "Consumi", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
+                listOf(6 to "Guida", 0 to "Live", 7 to "Sport", 8 to "Consumi", 9 to "Grafici", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
                     FilterChip(selected = tab == i, onClick = { AppSessionLog.log("tab_changed", mapOf("from" to tab, "to" to i, "name" to name)); tab = i }, label = { Text(name) })
                 }
             }
@@ -1009,7 +1132,9 @@ class MainActivity : ComponentActivity() {
                     SportPanel(timedValues, signalTimed, dieselTimed, adapterVoltage,
                         gearEstimator.estimate(timedValues[0x0C]?.value, timedValues[0x0D]?.value,
                             timedValues[0x49]?.value),
-                        actualTimed?.value?.toInt(), actualFresh)
+                        actualTimed?.value?.toInt(), actualFresh,
+                        ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value),
+                        powerEstimate, powerPeakSessionKw)
                     if (source.isEmpty()) Text("Collegati in Live o avvia il simulatore per alimentare il quadro Sport.", color = amber)
                 }
                 if (tab == 8) {
@@ -1048,10 +1173,23 @@ class MainActivity : ComponentActivity() {
                         onResetTrip = {
                             logConsumption("before_trip_reset")
                             previousTrip = tripConsumption.current()
-                            tripConsumption.reset(); persistConsumption()
+                            tripConsumption.reset(); powerTracker.resetTripPeak(); powerPeakTripKw = null; persistConsumption()
                         },
                         onResetRefuel = {
                             logConsumption("before_refuel_reset"); refuelConsumption.reset(); persistConsumption()
+                        },
+                        power = powerEstimate,
+                        peakSessionKw = powerPeakSessionKw,
+                        peakTripKw = powerPeakTripKw,
+                        vehicleMassKg = vehicleMassKg,
+                        powerCalibration = powerCalibration,
+                        onPowerSettingsChanged = { mass, calibration ->
+                            vehicleMassKg = mass; powerCalibration = calibration
+                            consumptionPrefs.edit()
+                                .putFloat("vehicle_mass_kg", mass.toFloat())
+                                .putFloat("power_calibration", calibration.toFloat()).apply()
+                            AppSessionLog.log("power_settings_changed", mapOf(
+                                "vehicle_mass_kg" to mass, "calibration_factor" to calibration))
                         }
                     )
                 }

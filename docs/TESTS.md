@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.5.5 · Potenza, grafici, icona
+- Test modello potenza scenari noti/minimo/fallback/calibrazione, smoothing/picchi, finestre/statistiche/gap/downsampling/layout grafici e risorse icona.
+
 ## Sky-D Cockpit 1.5.4 · Sport motorsport colorata
 Test aggiunti `SportGaugeZoneTest`: bande giri/temperature ordinate, valori mancanti neutri, frazioni clampate, tensione e copertura scale senza vuoti; layout fullscreen 1.5.3 invariato e riverificato. Esiti locali: 98 JVM + 5 Python superati. APK locale da commit `540f352` (build `local-540f352`): 139 entry come 1.5.3, `resources.arsc`/`.so` STORED, zipalign -c -p OK, apksigner v2/v3 stessa firma 1.5.3 (`306b968a…`), aapt2 1.5.4/13 minSdk 26 targetSdk 35 senza INTERNET. Audit DEX vs 1.5.3: 13.120 classi uniche, zero duplicati, nessuna dipendenza/R mancante (3 differenze solo sintetiche Sport), 12 nuove. Mock verticale/orizzontale è anteprima layout, non screenshot HONOR. CI GitHub non confermata: il connettore non espone lo stato Actions; prova HONOR verticale/orizzontale resta il verdetto.
 

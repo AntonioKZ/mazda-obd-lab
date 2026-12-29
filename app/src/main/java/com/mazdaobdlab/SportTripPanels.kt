@@ -297,7 +297,9 @@ internal fun SportPanel(
     gearEstimate: GearEstimate,
     actualGear: Int?,
     actualGearFresh: Boolean,
-    instantConsumptionL100: Double? = null
+    instantConsumptionL100: Double? = null,
+    power: PowerEstimate? = null,
+    peakPowerKw: Double? = null
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500L) } }
@@ -319,6 +321,9 @@ internal fun SportPanel(
     }
     val railBar = rail?.value?.div(100.0)
     val metrics = listOf(
+        SportMetric("Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
+            "±${power?.uncertaintyPercent.fmt(0)}% · picco ${peakPowerKw.fmt(0)} kW · non banco",
+            gaugeFraction(power?.engineKw, 0.0, 130.0), SportGaugeZones.barLevel(power?.engineKw, 75.0, 105.0)),
         SportMetric("MAP", "${map?.value.fmt(0)} kPa", quality(map, now),
             gaugeFraction(map?.value, 0.0, 300.0), SportGaugeZones.barLevel(map?.value, 230.0, 270.0)),
         SportMetric("Boost richiesto", "${boost?.value.fmt(0)} kPa", quality(boost, now),
@@ -342,8 +347,7 @@ internal fun SportPanel(
             gaugeFraction(pm?.value, 0.0, 6.0), SportGaugeZones.barLevel(pm?.value, 3.0, 5.0)),
         SportMetric("Da rigeneraz.", "${regenDistance?.value.fmt(1)} km", quality(regenDistance, now),
             gaugeFraction(regenDistance?.value, 0.0, 500.0),
-            SportGaugeZones.barLevel(regenDistance?.value, 350.0, 450.0)),
-        SportMetric("Rigenerazioni", regenCount?.value?.fmt(0) ?: "—", quality(regenCount, now))
+            SportGaugeZones.barLevel(regenDistance?.value, 350.0, 450.0))
     )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -481,11 +485,19 @@ internal fun ConsumptionPanel(
     onCapacityChanged: (Double) -> Unit,
     onResetSession: () -> Unit,
     onResetTrip: () -> Unit,
-    onResetRefuel: () -> Unit
+    onResetRefuel: () -> Unit,
+    power: PowerEstimate? = null,
+    peakSessionKw: Double? = null,
+    peakTripKw: Double? = null,
+    vehicleMassKg: Double = PowerModel.DEFAULT_MASS_KG,
+    powerCalibration: Double = 1.0,
+    onPowerSettingsChanged: (Double, Double) -> Unit = { _, _ -> }
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var priceText by remember(pricePerLitre, showSettings) { mutableStateOf(pricePerLitre?.toString().orEmpty()) }
     var capacityText by remember(tankCapacityLitres, showSettings) { mutableStateOf(tankCapacityLitres.toString()) }
+    var massText by remember(vehicleMassKg, showSettings) { mutableStateOf(vehicleMassKg.toString()) }
+    var calibrationText by remember(powerCalibration, showSettings) { mutableStateOf(powerCalibration.toString()) }
     val range = ConsumptionMath.estimatedRangeKm(fuelLevelPercent, tankCapacityLitres,
         trip.averageConsumptionL100 ?: session.averageConsumptionL100 ?: baselineAverageL100)
     val litresInTank = ConsumptionMath.estimatedLitresInTank(fuelLevelPercent, tankCapacityLitres)
@@ -517,6 +529,9 @@ internal fun ConsumptionPanel(
                 }, barReverseGradient = true)
         )
         val bottomMetrics = listOf(
+            SportMetric("Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
+                "±${power?.uncertaintyPercent.fmt(0)}% · picchi S ${peakSessionKw.fmt(0)} / V ${peakTripKw.fmt(0)} kW",
+                gaugeFraction(power?.engineKw, 0.0, 130.0), SportGaugeZones.barLevel(power?.engineKw, 75.0, 105.0)),
             SportMetric("DPF da rigenerazione", "${dpfDistanceKm.fmt(1)} km", "contatore ${dpfRegenCount.fmt(0)}",
                 gaugeFraction(dpfDistanceKm, 0.0, 500.0),
                 SportGaugeZones.barLevel(dpfDistanceKm, 350.0, 450.0)),
@@ -590,11 +605,27 @@ internal fun ConsumptionPanel(
                         capacityText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)
                     }, label = { Text("Capacità serbatoio L") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(massText, {
+                        massText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8)
+                    }, label = { Text("Massa veicolo con occupanti kg") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(calibrationText, {
+                        calibrationText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)
+                    }, label = { Text("Calibrazione potenza × (1 = nessuna)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Text("Potenza stimata da portata/AFR/dinamica, con incertezza: non è una prova al banco. " +
+                        "Usa la calibrazione solo con un riferimento affidabile.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         onPriceChanged(priceText.replace(',', '.').toDoubleOrNull())
                         capacityText.replace(',', '.').toDoubleOrNull()
                             ?.takeIf { it in 10.0..120.0 }?.let(onCapacityChanged)
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Salva prezzo e capacità") }
+                        val mass = massText.replace(',', '.').toDoubleOrNull()
+                            ?.takeIf { it in 700.0..3500.0 } ?: vehicleMassKg
+                        val calibration = calibrationText.replace(',', '.').toDoubleOrNull()
+                            ?.takeIf { it in 0.5..1.8 } ?: powerCalibration
+                        onPowerSettingsChanged(mass, calibration)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Salva impostazioni") }
                     HorizontalDivider()
                     OutlinedButton(onClick = { onResetSession(); showSettings = false },
                         modifier = Modifier.fillMaxWidth()) { Text("Reset sessione") }
