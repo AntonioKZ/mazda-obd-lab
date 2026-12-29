@@ -135,6 +135,7 @@ internal class MemorySessionLog(
         log("export_all_requested", mapOf("format" to "zip", "storage" to "memory"))
         val eventBytes = (events.joinToString("\n") + if (events.isEmpty()) "" else "\n")
             .toByteArray(Charsets.UTF_8)
+        val generatedTrip = SessionLogger.generatedTrip(eventBytes)
         val exportedAt = wallClock()
         val manifest = JSONObject()
             .put("schema", 1).put("format", "sky-d-session-zip")
@@ -144,15 +145,24 @@ internal class MemorySessionLog(
             .put("app", JSONObject().put("name", "Sky-D Cockpit").put("version", appVersion)
                 .put("version_code", appVersionCode).put("build", build).put("commit", commit))
             .put("counts", JSONObject().put("events", sequence).put("dropped", dropped))
-            .put("presence", JSONObject().put("raw", false).put("trip", false).put("ecu", false))
+            .put("presence", JSONObject().put("raw", false).put("trip", generatedTrip != null).put("ecu", false).put("trip_source", if (generatedTrip != null) "generated_from_session_snapshots" else "absent"))
             .put("privacy", JSONObject().put("gps_included", false).put("vin_included", false)
                 .put("bluetooth_mac_included", false))
-            .put("files", JSONArray().put(JSONObject().put("path", "eventi.jsonl")
-                .put("bytes", eventBytes.size).put("sha256", SessionLogger.sha256(eventBytes))))
+            .put("files", JSONArray().also { files ->
+                fun listed(path: String, bytes: ByteArray) {
+                    files.put(JSONObject().put("path", path).put("bytes", bytes.size)
+                        .put("sha256", SessionLogger.sha256(bytes)))
+                }
+                listed("eventi.jsonl", eventBytes)
+                if (generatedTrip != null) {
+                    listed("viaggio/viaggio-sessione.csv", generatedTrip.first.toByteArray(Charsets.UTF_8))
+                    listed("viaggio/viaggio-sessione.json", generatedTrip.second.toByteArray(Charsets.UTF_8))
+                }
+            })
         val summary = "Sky-D Cockpit · log in memoria\n" +
             "Il log su file non è partito: ${LogRedaction.text(startupError)}\n" +
             "Eventi: $sequence; scartati per limite RAM: $dropped\n" +
-            "RAW/viaggio/ECU non sono inclusi in questo fallback.\n"
+            "RAW/ECU non sono inclusi in questo fallback; viaggio ${if (generatedTrip != null) "generato dagli snapshot" else "assente"}.\n"
         ZipOutputStream(outputStream.buffered()).use { zip ->
             fun add(name: String, bytes: ByteArray) {
                 val entry = ZipEntry(name); entry.time = exportedAt
@@ -161,6 +171,10 @@ internal class MemorySessionLog(
             add("manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
             add("riepilogo.txt", summary.toByteArray(Charsets.UTF_8))
             add("eventi.jsonl", eventBytes)
+            if (generatedTrip != null) {
+                add("viaggio/viaggio-sessione.csv", generatedTrip.first.toByteArray(Charsets.UTF_8))
+                add("viaggio/viaggio-sessione.json", generatedTrip.second.toByteArray(Charsets.UTF_8))
+            }
         }
     }
 }
@@ -401,6 +415,18 @@ internal class SessionLogger private constructor(
             included += JSONObject().put("kind", attachment.kind).put("file_name", file.name)
                 .put("label", attachment.label)
         }
+        var tripSource = if (hasTrip) "recorded" else "absent"
+        if (!hasTrip) {
+            val generatedTrip = generatedTrip(eventBytes)
+            if (generatedTrip != null) {
+                hasTrip = true
+                tripSource = "generated_from_session_snapshots"
+                entries["viaggio/viaggio-sessione.csv"] = generatedTrip.first.toByteArray(Charsets.UTF_8)
+                entries["viaggio/viaggio-sessione.json"] = generatedTrip.second.toByteArray(Charsets.UTF_8)
+                included += JSONObject().put("kind", "trip_generated").put("file_name", "viaggio-sessione.csv")
+                    .put("label", "Viaggio generato dagli snapshot di sessione")
+            }
+        }
         val exportedAt = wallClock()
         val summary = summary()
         val manifestFiles = JSONArray()
@@ -420,7 +446,7 @@ internal class SessionLogger private constructor(
                 .put("dropped_after_truncation", droppedCount.get()))
             .put("truncated", truncated).put("session_limit_bytes", maxSessionBytes)
             .put("attachments", JSONArray(included))
-            .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu))
+            .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu).put("trip_source", tripSource))
             .put("privacy", JSONObject().put("gps_included", false).put("vin_included", false)
                 .put("bluetooth_mac_included", false)
                 .put("warning", "Il RAW contiene dati diagnostici del veicolo: condividere solo con chi deve analizzarli"))
@@ -433,7 +459,7 @@ internal class SessionLogger private constructor(
             appendLine("App: $appVersion (codice $appVersionCode), build $build, commit $commit")
             appendLine("Eventi: ${summary.eventCount}; comandi OBD: ${summary.commandCount}; errori: ${summary.errorCount}")
             appendLine("RAW: ${if (hasRaw) "presente" else "non presente"}")
-            appendLine("Viaggio JSON/CSV: ${if (hasTrip) "presente, senza coordinate GPS" else "non registrato in questa sessione"}")
+            appendLine("Viaggio JSON/CSV: ${when (tripSource) { "recorded" -> "registrato, senza coordinate GPS"; "generated_from_session_snapshots" -> "generato dagli snapshot di sessione, senza coordinate GPS"; else -> "non presente: nessuno snapshot Live" }}")
             appendLine("ECU HS/MS/Mazda: ${if (hasEcu) "presente" else "non registrata in questa sessione"}")
             if (truncated) appendLine("ATTENZIONE: log troncato al limite di ${maxSessionBytes} byte")
             appendLine("Privacy: niente GPS, VIN o MAC Bluetooth completo. Il RAW contiene dati del veicolo.")
@@ -456,7 +482,7 @@ internal class SessionLogger private constructor(
             writeMeta()
         }
         log("export_all_completed", mapOf("bytes" to summary.bytes, "has_raw" to hasRaw,
-            "has_trip" to hasTrip, "has_ecu" to hasEcu))
+            "has_trip" to hasTrip, "trip_source" to tripSource, "has_ecu" to hasEcu))
         flush()
     }
 
@@ -571,6 +597,58 @@ internal class SessionLogger private constructor(
         private fun sanitizeJson(bytes: ByteArray): ByteArray = runCatching {
             LogRedaction.json(JSONObject(bytes.toString(Charsets.UTF_8))).toString(2)
         }.getOrElse { LogRedaction.text(bytes.toString(Charsets.UTF_8)) }.toByteArray(Charsets.UTF_8)
+
+        /** Builds a GPS-free trip table from decoded_snapshot events when explicit trip recording was not started. */
+        internal fun generatedTrip(eventBytes: ByteArray): Pair<String, String>? {
+            val snapshots = mutableListOf<JSONObject>()
+            eventBytes.toString(Charsets.UTF_8).lineSequence().forEach { line ->
+                if (line.isBlank()) return@forEach
+                val event = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
+                if (event.optString("type") == "decoded_snapshot") snapshots += event
+            }
+            if (snapshots.isEmpty()) return null
+            val valueKeys = linkedSetOf<String>()
+            val signalKeys = linkedSetOf<String>()
+            val dieselKeys = linkedSetOf<String>()
+            snapshots.forEach { event ->
+                event.optJSONObject("values")?.keys()?.forEach { valueKeys += it }
+                event.optJSONObject("signals")?.keys()?.forEach { signalKeys += it }
+                event.optJSONObject("diesel_fresh")?.keys()?.forEach { dieselKeys += it }
+            }
+            val columns = listOf("utc_ms", "session_elapsed_ms", "source", "schema_version", "trip_source", "cycle", "period_ms", "adapter_voltage", "diesel_poll_ok") +
+                valueKeys.sorted() + signalKeys.sorted() + dieselKeys.sorted().map { "diesel_$it" }
+            fun cell(event: JSONObject, column: String): String = when {
+                column == "schema_version" -> "5"
+                column == "trip_source" -> "generated_from_session_snapshots"
+                column.startsWith("diesel_") && column != "diesel_poll_ok" ->
+                    event.optJSONObject("diesel_fresh")?.opt(column.removePrefix("diesel_"))?.takeIf { it != JSONObject.NULL }?.toString().orEmpty()
+                column in valueKeys -> event.optJSONObject("values")?.opt(column)?.takeIf { it != JSONObject.NULL }?.toString().orEmpty()
+                column in signalKeys -> event.optJSONObject("signals")?.opt(column)?.takeIf { it != JSONObject.NULL }?.toString().orEmpty()
+                event.has(column) && !event.isNull(column) -> event.opt(column).toString()
+                else -> ""
+            }
+            val csv = buildString {
+                appendLine(columns.joinToString(","))
+                snapshots.forEach { event -> appendLine(columns.joinToString(",") { cell(event, it) }) }
+            }
+            val json = JSONArray().also { array ->
+                snapshots.forEach { event ->
+                    val row = JSONObject()
+                    columns.forEach { column ->
+                        val raw = cell(event, column)
+                        row.put(column, when {
+                            raw.isEmpty() -> JSONObject.NULL
+                            column == "source" || column == "trip_source" -> raw
+                            column.endsWith("_ms") || column == "cycle" || column == "schema_version" -> raw.toLongOrNull() ?: raw
+                            column == "diesel_poll_ok" -> raw.toBooleanStrictOrNull() ?: raw
+                            else -> raw.toDoubleOrNull() ?: raw
+                        })
+                    }
+                    array.put(row)
+                }
+            }.toString(2)
+            return csv to json
+        }
 
         internal fun sanitizeTripCsv(csv: String): String {
             val lines = csv.lineSequence().filter { it.isNotEmpty() }.toList()

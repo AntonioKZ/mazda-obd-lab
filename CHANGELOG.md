@@ -1,5 +1,11 @@
 # Sky-D Cockpit
 
+## 1.4.0 (7)
+- Dashboard densa: header compatto con export sempre visibile, dettagli log chiusi di default, controlli connessione/profilo compatti, barra stato sottile e toggle **Più dati** attivo di default. Griglia adattiva 2/3/4 colonne secondo larghezza e scala font; preset Guida/Motore/Diesel-DPF/Tutti con più canali scalari e raggruppati visibili, card piccole con valore/unità/età-qualità.
+- Qualità reale FRESH/STALE secondo età; ATRV aggiornato al massimo ogni 30 s durante Live senza retry a ogni ciclo in caso di risposta non valida. `01A4` rinominato onestamente “Stato trasmissione raw” (non marcia) mantenendo il rapporto; errori EGR saturi/non coerenti marcati “saturo · non affidabile” con RAW invariato; `018B` tempo/distanza media 0 trattati come non disponibili.
+- Export unico: se **Registra viaggio** non era attivo, genera automaticamente `viaggio/viaggio-sessione.csv/json` dagli snapshot decodificati, schema viaggio 5, `trip_source=generated_from_session_snapshots`, senza GPS/VIN; manifest dichiara origine viaggio. ECU resta scansione esplicita a veicolo fermo. Pulsante Registra viaggio compatto ed evidente nella Live.
+- Test locali: 71 JVM + 5 Python superati, incluso layout colonne e viaggio generato. CI/prova HONOR da confermare separatamente; simulatore/anteprima non equivalgono al veicolo.
+
 ## 1.3.2 (6)
 - Correzione installazione HONOR: la 1.3.1 manuale aveva manifest con `extractNativeLibs=false`, ma le quattro `libandroidx.graphics.path.so` erano compresse DEFLATE nel ZIP; Android richiede librerie native non compresse e allineate a pagina in questa modalità. La 1.1.0 funzionante le aveva memorizzate (STORED). La 1.3.2 ripristina packaging equivalente a Gradle: native library STORED/page-aligned, `resources.arsc` STORED, zipalign prima della firma e verifica apksigner/aapt2/zipalign.
 - Nessuna modifica funzionale rispetto alla 1.3.1 oltre versione e packaging. CI GitHub build 73 su commit `ffec032` completata con successo (testDebugUnitTest + assembleDebug); 5 test Python locali superati. APK locale verificato: 1.3.2 (6), `.so` STORED/page-aligned, `resources.arsc` STORED, apksigner v2+v3, zipalign -c -p, nessun permesso INTERNET. Prova installazione/apertura su HONOR ancora da confermare.

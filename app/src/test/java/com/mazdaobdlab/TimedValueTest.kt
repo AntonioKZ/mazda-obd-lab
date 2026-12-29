@@ -1,6 +1,7 @@
 package com.mazdaobdlab
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -21,6 +22,14 @@ class TimedValueTest {
         assertEquals(2_100L, merged.attemptedAtMs)
         assertEquals(ValueQuality.NO_DATA, merged.quality)
         assertEquals("NO DATA · ultimo 2,0 s fa", merged.qualityLabel(2_100L))
+    }
+
+    @Test fun qualityBecomesStaleAfterThreshold() {
+        val value = TimedValue(10.0, 1_000L, 1_000L, ValueQuality.FRESH)
+        assertEquals(ValueQuality.FRESH, value.effectiveQuality(5_999L))
+        assertEquals(ValueQuality.STALE, value.effectiveQuality(6_001L))
+        assertTrue(value.qualityLabel(6_001L).startsWith("vecchio"))
+        assertEquals(ValueQuality.FRESH, value.effectiveQuality(20_000L, freshMs = 25_000L))
     }
 
     @Test fun adapterVoltageParsingIsBounded() {

@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.4.0 · dashboard densa e correzioni dati
+Obiettivo: liberare la Live dal grande pannello export/log, vedere più valori su HONOR verticale/orizzontale e correggere limiti osservati nella sessione 1.3.2. Header compatto, export sempre raggiungibile, dettagli log espandibili chiusi di default, toggle Più dati, griglia 2/3/4 colonne, preset arricchiti, Registra viaggio evidente ma compatto. Qualità FRESH/STALE reale, ATRV ogni 30 s, 01A4 non chiamato marcia, EGR saturo marcato, 018B zero non disponibile, viaggio schema 5 generato dagli snapshot se registrazione esplicita assente. Accettazione: test JVM/Python/CI, APK packaging verificato, poi prova HONOR verticale/orizzontale e ZIP reale.
+
 ## Sky-D Cockpit 1.3.2 · correzione packaging/installazione
 Causa: manifest `extractNativeLibs=false` ma native library compresse nell’APK manuale 1.3.1; la 1.1.0 funzionante le aveva STORED. Accettazione: APK con `.so` STORED e page-aligned, `resources.arsc` STORED, zipalign/apksigner/aapt2 verificati, installazione e apertura su HONOR, poi Live/ECU a veicolo fermo ed export unico ZIP.
 

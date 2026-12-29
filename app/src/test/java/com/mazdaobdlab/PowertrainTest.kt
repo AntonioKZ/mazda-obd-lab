@@ -72,10 +72,14 @@ class PowertrainTest {
         val after = Powertrain.read(0x8B, "41 8B 5D 00 0D 00 00 01 42").values
         assertEquals(13.0, after.getValue("018B_regen_trigger_pct"), 0.001)
         assertEquals(322.0, after.getValue("018B_regen_avg_distance_km"), 0.001)
+        assertFalse(after.containsKey("018B_regen_avg_time_min"))
         assertEquals(0.12, Powertrain.read(0x9D, "41 9D 00 06 00 06")
             .values.getValue("019D_engine_fuel_gps"), 0.001)
-        assertEquals(3.7, Powertrain.read(0xA4, "41 A4 03 00 0E 74")
-            .values.getValue("01A4_gear_ratio"), 0.001)
+        val transmission = Powertrain.read(0xA4, "41 A4 03 30 0E 74").values
+        assertEquals(48.0, transmission.getValue("01A4_state_raw"), 0.001)
+        assertEquals(3.7, transmission.getValue("01A4_gear_ratio"), 0.001)
+        val saturatedEgr = Powertrain.read(0x69, "41 69 07 80 80 FF 00 00 80")
+        assertTrue("0169_a_err_pct" in saturatedEgr.unreliable)
         assertTrue(Powertrain.read(0x8C, "41 8C 33 00 20 3B 7C 00 00 00 00 20 1C FF FF 00 00 00 00").values.isEmpty())
         assertTrue(Powertrain.read(0x92, "41 92 0F 01").values.isEmpty())
     }

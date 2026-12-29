@@ -2,7 +2,7 @@ package com.mazdaobdlab
 
 /** Grouped SAE J1979 signals. A value is emitted only when its support bit is set. */
 internal data class Signal(val pid: Int, val key: String, val label: String, val unit: String)
-internal data class Reading(val values: Map<String, Double> = emptyMap(), val detail: String)
+internal data class Reading(val values: Map<String, Double> = emptyMap(), val detail: String, val unreliable: Set<String> = emptySet())
 internal object Powertrain {
     val signals = listOf(
         Signal(0x67, "0167_ect1_c", "Refrigerante sensore 1", "°C"),
@@ -15,10 +15,10 @@ internal object Powertrain {
         Signal(0x68, "0168_iat_b2s3_c", "Aspirazione B2S3", "°C"),
         Signal(0x69, "0169_cmd_pct", "EGR A richiesta", "%"),
         Signal(0x69, "0169_act_pct", "EGR A rilevata", "%"),
-        Signal(0x69, "0169_a_err_pct", "Errore EGR A", "%"),
+        Signal(0x69, "0169_a_err_pct", "Errore EGR A (verifica)", "%"),
         Signal(0x69, "0169_b_cmd_pct", "EGR B richiesta", "%"),
         Signal(0x69, "0169_b_act_pct", "EGR B rilevata", "%"),
-        Signal(0x69, "0169_b_err_pct", "Errore EGR B", "%"),
+        Signal(0x69, "0169_b_err_pct", "Errore EGR B (verifica)", "%"),
         Signal(0x6B, "016B_egr_temp_a_c", "Temperatura EGR A", "°C"),
         Signal(0x6B, "016B_egr_temp_c_c", "Temperatura EGR C", "°C"),
         Signal(0x6B, "016B_egr_temp_b_c", "Temperatura EGR B", "°C"),
@@ -71,7 +71,7 @@ internal object Powertrain {
         Signal(0xA1, "01A1_nox_corr_b1s2_ppm", "NOx corretto B1S2", "ppm"),
         Signal(0xA1, "01A1_nox_corr_b2s1_ppm", "NOx corretto B2S1", "ppm"),
         Signal(0xA1, "01A1_nox_corr_b2s2_ppm", "NOx corretto B2S2", "ppm"),
-        Signal(0xA4, "01A4_gear", "Marcia effettiva", ""),
+        Signal(0xA4, "01A4_state_raw", "Stato trasmissione raw", ""),
         Signal(0xA4, "01A4_gear_ratio", "Rapporto trasmissione", "")
     )
     val groups = signals.groupBy { it.pid }
@@ -100,6 +100,7 @@ internal object Powertrain {
         fun pct(byte: Int) = byte * 100.0 / 255
         fun temp(byte: Int) = byte - 40.0
         val values = linkedMapOf<String, Double>()
+        val unreliable = linkedSetOf<String>()
         fun put(key: String, value: Double?) { if (value != null && value.isFinite()) values[key] = value }
         when (id) {
             0x66 -> {
@@ -116,6 +117,15 @@ internal object Powertrain {
                     "0169_b_cmd_pct", "0169_b_act_pct", "0169_b_err_pct")
                 keys.forEachIndexed { i, key -> if (flag(i)) put(key,
                     if (i % 3 == 2) (b[1 + i] - 128) * 100.0 / 128 else pct(b[1 + i])) }
+                listOf(0 to 2, 3 to 5).forEach { (base, errIndex) ->
+                    if (flag(base) && flag(base + 1) && flag(errIndex)) {
+                        val cmd = pct(b[1 + base]); val act = pct(b[2 + base])
+                        val errByte = b[1 + errIndex]; val err = (errByte - 128) * 100.0 / 128
+                        if (errByte == 0 || errByte == 255 || (kotlin.math.abs(err) >= 75.0 && kotlin.math.abs(cmd - act) <= 15.0)) {
+                            unreliable += keys[errIndex]
+                        }
+                    }
+                }
             }
             0x6B -> {
                 // Bits 0..3 normal range; bits 4..7 wide-range variants are not scaled here.
@@ -170,23 +180,24 @@ internal object Powertrain {
             0x8B -> {
                 if (flag(0)) put("018B_regen_active", (b[1] and 1).toDouble())
                 if (flag(2)) put("018B_regen_trigger_pct", b[2].toDouble())
-                if (flag(3) && word(3) != 0xFFFF) put("018B_regen_avg_time_min", word(3).toDouble())
-                if (flag(4) && word(5) != 0xFFFF) put("018B_regen_avg_distance_km", word(5).toDouble())
+                if (flag(3) && word(3) != 0 && word(3) != 0xFFFF) put("018B_regen_avg_time_min", word(3).toDouble())
+                if (flag(4) && word(5) != 0 && word(5) != 0xFFFF) put("018B_regen_avg_distance_km", word(5).toDouble())
             }
             0x9D -> {
                 put("019D_engine_fuel_gps", word(0) / 50.0)
                 put("019D_vehicle_fuel_gps", word(2) / 50.0)
             }
             0xA4 -> {
-                if (flag(0)) put("01A4_gear", b[1].toDouble())
+                if (flag(0)) put("01A4_state_raw", b[1].toDouble())
                 if (flag(1) && word(2) != 0xFFFF) put("01A4_gear_ratio", word(2) / 1000.0)
             }
         }
         val total = groups[id]?.size ?: 0
         return Reading(values, when {
             values.isEmpty() -> "Canali assenti, senza risultato o sentinella"
+            unreliable.isNotEmpty() -> "${values.size}/$total canali · errore EGR saturo/non affidabile"
             else -> "${values.size}/$total canali"
-        })
+        }, unreliable)
     }
 }
 

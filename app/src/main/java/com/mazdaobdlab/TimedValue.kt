@@ -2,7 +2,7 @@ package com.mazdaobdlab
 
 import java.util.Locale
 
-enum class ValueQuality { FRESH, NO_DATA, ERROR, INVALID, NOT_READ }
+enum class ValueQuality { FRESH, STALE, NO_DATA, ERROR, INVALID, NOT_READ }
 
 data class TimedValue(
     val value: Double? = null,
@@ -12,15 +12,19 @@ data class TimedValue(
 ) {
     fun ageMs(nowMs: Long): Long? = sampledAtMs?.let { (nowMs - it).coerceAtLeast(0L) }
 
-    fun qualityLabel(nowMs: Long): String {
+    fun effectiveQuality(nowMs: Long, freshMs: Long = 5_000L): ValueQuality =
+        if (quality == ValueQuality.FRESH && (ageMs(nowMs) ?: Long.MAX_VALUE) > freshMs) ValueQuality.STALE else quality
+
+    fun qualityLabel(nowMs: Long, freshMs: Long = 5_000L): String {
         val age = ageMs(nowMs)
         val ageText = when {
             age == null -> "mai letto"
             age < 1_500L -> "aggiornato ora"
             else -> String.format(Locale.ITALY, "%.1f s fa", age / 1000.0)
         }
-        return when (quality) {
-            ValueQuality.FRESH -> if (age != null && age > 5_000L) "vecchio · $ageText" else ageText
+        return when (effectiveQuality(nowMs, freshMs)) {
+            ValueQuality.FRESH -> ageText
+            ValueQuality.STALE -> "vecchio · $ageText"
             ValueQuality.NO_DATA -> "NO DATA · ultimo $ageText"
             ValueQuality.ERROR -> "errore · ultimo $ageText"
             ValueQuality.INVALID -> "non valido · ultimo $ageText"

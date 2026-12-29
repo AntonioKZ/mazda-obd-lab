@@ -15,7 +15,7 @@ class SessionLogTest {
     private fun logger(root: File, max: Long = 1_000_000): SessionLogger {
         var wall = 1_767_000_000_000L
         var elapsed = 10_000L
-        return SessionLogger.create(root, "1.3.2", 6, "70", "abc1234",
+        return SessionLogger.create(root, "1.4.0", 7, "70", "abc1234",
             JSONObject().put("model", "Telefono prova").put("sdk", 35), max,
             wallClock = { wall += 1000; wall }, elapsedClock = { elapsed += 100; elapsed })
     }
@@ -83,7 +83,29 @@ class SessionLogTest {
         assertFalse(manifest.getJSONObject("presence").getBoolean("raw"))
         assertFalse(manifest.getJSONObject("presence").getBoolean("trip"))
         assertFalse(manifest.getJSONObject("presence").getBoolean("ecu"))
-        assertTrue(entries.getValue("riepilogo.txt").toString(Charsets.UTF_8).contains("non registrato"))
+        assertTrue(entries.getValue("riepilogo.txt").toString(Charsets.UTF_8).contains("non presente"))
+        log.close()
+    }
+
+    @Test fun exportGeneratesTripFromSnapshotsWhenRecordingWasNotStarted() {
+        val base = folder.newFolder("generated"); val log = logger(File(base, "session-logs"))
+        log.log("decoded_snapshot", mapOf(
+            "source" to "OBD", "cycle" to 1, "period_ms" to 1800,
+            "values" to mapOf("010D" to 42.0, "010C" to 1750.0),
+            "signals" to mapOf("0187_map_a_kpa" to 160.0),
+            "diesel_fresh" to mapOf("PM_ACC" to 0.25), "diesel_poll_ok" to true
+        ))
+        val out = ByteArrayOutputStream(); log.exportZip(out)
+        val entries = unzip(out.toByteArray())
+        assertTrue(entries.containsKey("viaggio/viaggio-sessione.csv"))
+        assertTrue(entries.containsKey("viaggio/viaggio-sessione.json"))
+        val csv = entries.getValue("viaggio/viaggio-sessione.csv").toString(Charsets.UTF_8)
+        assertTrue(csv.contains("generated_from_session_snapshots"))
+        assertTrue(csv.contains("010D")); assertFalse(csv.contains("latitude"))
+        val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+        assertTrue(manifest.getJSONObject("presence").getBoolean("trip"))
+        assertEquals("generated_from_session_snapshots",
+            manifest.getJSONObject("presence").getString("trip_source"))
         log.close()
     }
 
@@ -93,7 +115,7 @@ class SessionLogTest {
         val raw = File(base, "diagnostic-2-SIM.jsonl").apply { writeText("{}\n") }
         first.attach("raw", raw); first.log("simulator_start_requested"); first.flush(sync = true)
         // Niente close(): simula processo terminato dopo flush.
-        val reopened = SessionLogger.openExisting(root, first.directory, "1.3.2", 6, "70", "abc1234")!!
+        val reopened = SessionLogger.openExisting(root, first.directory, "1.4.0", 7, "70", "abc1234")!!
         assertEquals(first.id, reopened.id)
         assertTrue(reopened.summary().eventCount >= 3)
         val out = ByteArrayOutputStream(); reopened.exportZip(out)
@@ -139,7 +161,7 @@ class SessionLogTest {
         var wall = 1_767_000_000_000L
         var elapsed = 1_000L
         val memory = MemorySessionLog(wall, elapsed, "directory /storage/emulated/0 non scrivibile",
-            "1.3.2", 6, "locale", "abc1234", maxEvents = 3,
+            "1.4.0", 7, "locale", "abc1234", maxEvents = 3,
             wallClock = { wall += 1000; wall }, elapsedClock = { elapsed += 100; elapsed })
         repeat(5) { memory.log("ui_action", mapOf("index" to it, "vin" to "VF1RFB00G57250363")) }
         val out = ByteArrayOutputStream(); memory.exportZip(out)
@@ -157,9 +179,9 @@ class SessionLogTest {
     @Test fun fileLoggerFailureIsDetectableWithoutCrashingFallback() {
         val notDirectory = folder.newFile("session-logs-is-a-file")
         assertThrows(Exception::class.java) {
-            SessionLogger.create(File(notDirectory, "child"), "1.3.2", 6, "locale", "abc1234")
+            SessionLogger.create(File(notDirectory, "child"), "1.4.0", 7, "locale", "abc1234")
         }
-        val memory = MemorySessionLog(1L, 1L, "simulated", "1.3.2", 6, "locale", "abc1234")
+        val memory = MemorySessionLog(1L, 1L, "simulated", "1.4.0", 7, "locale", "abc1234")
         assertTrue(memory.log("app_open_memory_fallback"))
         assertEquals(1L, memory.eventCount())
     }

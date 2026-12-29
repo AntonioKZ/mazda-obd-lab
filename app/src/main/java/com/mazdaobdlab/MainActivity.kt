@@ -53,6 +53,8 @@ class MainActivity : ComponentActivity() {
         var values by remember { mutableStateOf(emptyMap<Int,Double>()) }
         var timedValues by remember { mutableStateOf(emptyMap<Int,TimedValue>()) }
         var adapterVoltage by remember { mutableStateOf<Double?>(null) }
+        var adapterVoltageAt by remember { mutableLongStateOf(0L) }
+        var showLogDetails by rememberSaveable { mutableStateOf(false) }
         var supported by remember { mutableStateOf(emptySet<Int>()) }
         var signals by remember { mutableStateOf(emptyMap<String, Double>()) }
         var signalTimed by remember { mutableStateOf(emptyMap<String, TimedValue>()) }
@@ -138,6 +140,7 @@ class MainActivity : ComponentActivity() {
             values = emptyMap()
             timedValues = emptyMap()
             adapterVoltage = null
+            adapterVoltageAt = 0L
             supported = emptySet()
             signals = emptyMap()
             signalTimed = emptyMap()
@@ -240,6 +243,7 @@ class MainActivity : ComponentActivity() {
                         found to voltage
                     }
                     adapterVoltage = voltage
+                    adapterVoltageAt = SystemClock.elapsedRealtime()
                     check(ids.isNotEmpty()) { "Nessuna bitmap PID valida" }
                     supported = ids
                     AppSessionLog.log("supported_pids", mapOf("source" to origin, "count" to ids.size,
@@ -266,6 +270,7 @@ class MainActivity : ComponentActivity() {
                             val basic = mutableMapOf<Int, Double>()
                             val timed = timedValues.toMutableMap()
                             val advanced = mutableMapOf<String, Double>()
+                            val unreliableSignals = mutableSetOf<String>()
                             val details = mutableMapOf<Int, String>()
                             for (id in plan.cycle(cycle++)) {
                                 ensureActive()
@@ -278,8 +283,15 @@ class MainActivity : ComponentActivity() {
                                 if (id in Powertrain.groups) {
                                     val reading = Powertrain.read(id, raw)
                                     advanced.putAll(reading.values)
+                                    unreliableSignals += reading.unreliable
                                     details[id] = reading.detail
                                 }
+                            }
+                            var refreshedAdapterVoltage: Double? = null
+                            var atrvAttempted = false
+                            if (elm != null && SystemClock.elapsedRealtime() - adapterVoltageAt >= 30_000L) {
+                                atrvAttempted = true
+                                refreshedAdapterVoltage = parseAdapterVoltage(query("ATRV"))
                             }
                             var dieselNext = dieselTimed
                             var dieselIssueNext = dieselIssues
@@ -313,7 +325,7 @@ class MainActivity : ComponentActivity() {
                                 dieselIssueNext = issues.toMap()
                             }
                             listOf<Any>(basic, timed.toMap(), advanced, details, dieselNext,
-                                dieselIssueNext, fresh, polled, pollOk, restoreIssue)
+                                dieselIssueNext, fresh, polled, pollOk, restoreIssue, unreliableSignals.toSet(), refreshedAdapterVoltage ?: -1.0, atrvAttempted)
                         }
                         @Suppress("UNCHECKED_CAST")
                         values = batch[0] as Map<Int, Double>
@@ -321,8 +333,16 @@ class MainActivity : ComponentActivity() {
                         timedValues = batch[1] as Map<Int, TimedValue>
                         @Suppress("UNCHECKED_CAST")
                         signals = batch[2] as Map<String, Double>
-                        signalTimed = signalTimed + signals.mapValues { (_, v) ->
-                            TimedValue(v, SystemClock.elapsedRealtime(), SystemClock.elapsedRealtime(), ValueQuality.FRESH) }
+                        @Suppress("UNCHECKED_CAST")
+                        val unreliableSignals = batch[10] as Set<String>
+                        val refreshedVoltage = batch[11] as Double
+                        if (batch[12] as Boolean) adapterVoltageAt = SystemClock.elapsedRealtime()
+                        if (refreshedVoltage >= 0.0) adapterVoltage = refreshedVoltage
+                        val signalNow = SystemClock.elapsedRealtime()
+                        signalTimed = signalTimed + signals.mapValues { (key, v) ->
+                            TimedValue(v, signalNow, signalNow,
+                                if (key in unreliableSignals) ValueQuality.INVALID else ValueQuality.FRESH)
+                        }
                         @Suppress("UNCHECKED_CAST")
                         detail = batch[3] as Map<Int, String>
                         @Suppress("UNCHECKED_CAST")
@@ -341,8 +361,12 @@ class MainActivity : ComponentActivity() {
                             "diesel_issues" to dieselIssues.mapKeys { it.key.name },
                             "diesel_poll_ok" to dieselPollOk,
                             "period_ms" to period, "adapter_voltage" to adapterVoltage,
-                            "quality" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.quality.name },
-                            "age_ms" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.ageMs(now) }
+                            "adapter_voltage_age_ms" to if (adapterVoltageAt > 0) now - adapterVoltageAt else null,
+                            "quality" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.effectiveQuality(now).name },
+                            "age_ms" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.ageMs(now) },
+                            "signal_quality" to signalTimed.mapValues { it.value.effectiveQuality(now).name },
+                            "signal_age_ms" to signalTimed.mapValues { it.value.ageMs(now) },
+                            "unreliable_signals" to unreliableSignals.toList()
                         ))
                         observations = stats.toMap()
                         benchmark = measured
@@ -362,60 +386,93 @@ class MainActivity : ComponentActivity() {
             }
             session?.start()
         }
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-            Text("Sky-D Cockpit v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
-            Text("Build ${BuildConfig.BUILD_NUMBER} · ${BuildConfig.COMMIT} · codice ${BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.safeDrawingPadding().padding(horizontal = 10.dp)) {
             val sessionLogger = AppSessionLog.current()
-            if (sessionLogger != null) {
-                val summary = remember(sessionLogTick) { sessionLogger.summary() }
-                val durationSec = sessionLogger.durationMs() / 1000
-                LabCard {
-                    Text("Log sessione attivo", style = MaterialTheme.typography.titleMedium)
-                    Text("Durata ${durationSec / 60}:${(durationSec % 60).toString().padStart(2, '0')} · ${summary.eventCount} eventi · ${summary.bytes / 1024} KB · ${AppSessionLog.sessionCount()} sessioni (${AppSessionLog.totalBytes() / 1024} KB)",
-                        color = muted, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
-                        pendingSessionExport = "current"
-                        AppSessionLog.log("export_all_button", mapOf("target" to "current"))
-                        allExporter.launch(SessionLogger.exportFileName(sessionLogger.startedUtcMs))
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Esporta tutto per Giacomina") }
-                    if (AppSessionLog.previousDirectory() != null) {
-                        OutlinedButton(onClick = {
-                            pendingSessionExport = "previous"
-                            AppSessionLog.log("export_all_button", mapOf("target" to "previous"))
-                            allExporter.launch("SkyD-Sessione-precedente.zip")
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta ultima sessione precedente") }
-                    }
-                    TextButton(onClick = {
-                        val deleted = AppSessionLog.deleteOld()
-                        sessionExportMessage = if (deleted > 0) "Eliminate $deleted sessioni vecchie" else "Nessuna sessione vecchia da eliminare"
-                    }) { Text("Cancella log vecchi") }
-                    Text("ZIP con eventi, RAW, viaggio ed ECU della sessione. Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
-                        color = muted, style = MaterialTheme.typography.bodySmall)
-                    if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage)
+            val memoryLogger = if (sessionLogger == null) AppSessionLog.memoryFallback() else null
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sky-D Cockpit v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                    Text(when {
+                        sessionLogger != null -> "Log attivo · ${sessionLogger.durationMs() / 60000}:${((sessionLogger.durationMs() / 1000) % 60).toString().padStart(2, '0')} · codice ${BuildConfig.VERSION_CODE}"
+                        memoryLogger != null -> "Log in memoria · codice ${BuildConfig.VERSION_CODE}"
+                        else -> "Log non disponibile · codice ${BuildConfig.VERSION_CODE}"
+                    }, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
-            } else {
-                val memory = AppSessionLog.memoryFallback()
-                LabCard {
-                    Text("Log su file non disponibile", style = MaterialTheme.typography.titleMedium)
-                    Text("L'app resta utilizzabile. Errore: ${AppSessionLog.startupError ?: "sconosciuto"}",
-                        color = muted, style = MaterialTheme.typography.bodySmall)
-                    if (memory != null) {
-                        Text("Fallback in memoria: ${memory.eventCount()} eventi · ${memory.durationMs() / 1000} s",
-                            color = muted, style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = {
+                Button(onClick = {
+                    when {
+                        sessionLogger != null -> {
+                            pendingSessionExport = "current"
+                            AppSessionLog.log("export_all_button", mapOf("target" to "current"))
+                            allExporter.launch(SessionLogger.exportFileName(sessionLogger.startedUtcMs))
+                        }
+                        memoryLogger != null -> {
                             pendingSessionExport = "memory"
                             AppSessionLog.log("export_all_button", mapOf("target" to "memory"))
-                            allExporter.launch(SessionLogger.exportFileName(memory.startedUtcMs))
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta log in memoria") }
+                            allExporter.launch(SessionLogger.exportFileName(memoryLogger.startedUtcMs))
+                        }
+                        else -> showLogDetails = true
                     }
-                    if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage)
+                }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Text("⇪ Esporta") }
+                OutlinedButton(onClick = { showLogDetails = !showLogDetails },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                    Text(if (showLogDetails) "Log ▴" else "Log ▾")
+                }
+            }
+            if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage, color = muted,
+                style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            if (showLogDetails) {
+                if (sessionLogger != null) {
+                    val summary = remember(sessionLogTick) { sessionLogger.summary() }
+                    val durationSec = sessionLogger.durationMs() / 1000
+                    LabCard {
+                        Text("Dettagli log sessione", style = MaterialTheme.typography.titleMedium)
+                        Text("Build ${BuildConfig.BUILD_NUMBER} · ${BuildConfig.COMMIT} · codice ${BuildConfig.VERSION_CODE}",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text("Durata ${durationSec / 60}:${(durationSec % 60).toString().padStart(2, '0')} · ${summary.eventCount} eventi · ${summary.bytes / 1024} KB · ${AppSessionLog.sessionCount()} sessioni (${AppSessionLog.totalBytes() / 1024} KB)",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = {
+                            pendingSessionExport = "current"
+                            AppSessionLog.log("export_all_button", mapOf("target" to "current", "from" to "details"))
+                            allExporter.launch(SessionLogger.exportFileName(sessionLogger.startedUtcMs))
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta tutto per Giacomina") }
+                        if (AppSessionLog.previousDirectory() != null) {
+                            OutlinedButton(onClick = {
+                                pendingSessionExport = "previous"
+                                AppSessionLog.log("export_all_button", mapOf("target" to "previous"))
+                                allExporter.launch("SkyD-Sessione-precedente.zip")
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Esporta ultima sessione precedente") }
+                        }
+                        TextButton(onClick = {
+                            val deleted = AppSessionLog.deleteOld()
+                            sessionExportMessage = if (deleted > 0) "Eliminate $deleted sessioni vecchie" else "Nessuna sessione vecchia da eliminare"
+                        }) { Text("Cancella log vecchi") }
+                        Text("ZIP con eventi, RAW, viaggio registrato o generato dagli snapshot ed ECU se presente. Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                } else {
+                    LabCard {
+                        Text("Log su file non disponibile", style = MaterialTheme.typography.titleMedium)
+                        Text("L'app resta utilizzabile. Errore: ${AppSessionLog.startupError ?: "sconosciuto"}",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                        if (memoryLogger != null) {
+                            Text("Fallback in memoria: ${memoryLogger.eventCount()} eventi · ${memoryLogger.durationMs() / 1000} s",
+                                color = muted, style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = {
+                                pendingSessionExport = "memory"
+                                AppSessionLog.log("export_all_button", mapOf("target" to "memory", "from" to "details"))
+                                allExporter.launch(SessionLogger.exportFileName(memoryLogger.startedUtcMs))
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Esporta log in memoria") }
+                        }
+                    }
                 }
             }
             Text(when (source) {
                 "SIM" -> "SIMULAZIONE • dati sintetici"
                 "OBD" -> "OBD  ·  sola lettura"
                 else -> "CX-3   /   1.8 SKYACTIV-D   /   2018"
-            }, color = MaterialTheme.colorScheme.primary)
+            }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             if (session != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text((if (focus) "Ripresa" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
                     Modifier.weight(1f), color = muted, style = MaterialTheme.typography.labelMedium)
@@ -429,28 +486,28 @@ class MainActivity : ComponentActivity() {
             }
             val scroll = rememberScrollState()
             LaunchedEffect(tab) { scroll.scrollTo(0) }
-            Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (tab == 0 || (session == null && tab in listOf(1, 4))) {
                     Text(status)
                 }
                 if (session == null && tab == 0) {
-                    Text("Profilo di acquisizione", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         FilterChip(selected = !focus, onClick = { focus = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "full")) }, label = { Text("Completo") })
                         FilterChip(selected = focus, onClick = { focus = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "focus")) }, label = { Text("Ripresa") })
-                    }
-                    Text(if (focus) "Priorità a pedale, coppia, turbo e rail. Altri PID a rotazione, con campi vuoti tra letture."
-                        else "Tutti i canali decodificabili per ciclo. Un PID extra a rotazione.",
-                        color = muted, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             AppSessionLog.log("bluetooth_button", mapOf("permission" to Elm.hasPermission(this@MainActivity)))
                             if (Elm.hasPermission(this@MainActivity)) refresh()
                             else permission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                        }) { Text("Bluetooth") }
-                        OutlinedButton(onClick = { start(null) }) { Text("Simulatore") }
+                        }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text("Bluetooth") }
+                        OutlinedButton(onClick = { start(null) },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text("Simulatore") }
                     }
+                    Text(if (focus) "Ripresa: pedale, coppia, turbo e rail prioritari."
+                        else "Completo: tutti i canali decodificabili, uno extra a rotazione.",
+                        color = muted, style = MaterialTheme.typography.labelSmall)
                     devices.forEach { (name, device) ->
                         TextButton(onClick = { start(device) }) { Text(name) }
                     }
@@ -459,10 +516,11 @@ class MainActivity : ComponentActivity() {
                     if (session == null) WorkshopPanel()
                     else Text("Termina il viaggio e disconnetti Live per accedere alle letture ECU.")
                 }
+                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk,
+                    compactControl = tab == 0 && source.isNotEmpty())
                 if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage, dieselTimed, dieselIssues, signalTimed, detail)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
                 if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
-                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk)
                 if (tab == 4 && supported.isNotEmpty()) {
                     val filtered = PidCatalog.filter(supported, category)
                     Box {

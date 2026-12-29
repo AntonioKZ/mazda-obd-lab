@@ -68,7 +68,7 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
 internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source: String, tick: Long,
           sessionStamp: Long, focus: Boolean, visible: Boolean,
           dieselFresh: Map<Diesel, Double> = emptyMap(), dieselFreshTick: Long = 0L,
-          dieselPollOk: Boolean = false) {
+          dieselPollOk: Boolean = false, compactControl: Boolean = false) {
     val context = LocalContext.current
     val folder = remember { File(context.noBackupFilesDir, "trips") }
     val lock = remember { Mutex() }
@@ -170,8 +170,6 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         }
     }
 
-    if (!visible) return
-
     @Composable
     fun exportButton(json: Boolean) {
         val ext = if (json) "json" else "csv"
@@ -197,6 +195,43 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         }) { Text(ext.uppercase()) }
     }
 
+
+    if (!visible && !compactControl) return
+
+    fun toggleRecording() {
+        if (active != null) {
+            AppSessionLog.log("trip_stopped", mapOf("file_name" to active?.name, "summary" to summary, "markers" to markers))
+            active?.let { AppSessionLog.attach("trip", it, "Viaggio ${it.name}") }
+            active = null
+        } else {
+            val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
+            selected = "$stamp-$source.csv"
+            start = SystemClock.elapsedRealtime()
+            active = File(folder, selected)
+            AppSessionLog.attach("trip", active!!, "Viaggio $selected")
+            AppSessionLog.log("trip_started", mapOf("source" to source, "file_name" to selected, "gps_enabled" to gps))
+            message = ""
+            summary = ""
+        }
+    }
+
+    if (compactControl && !visible) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Button(enabled = source.isNotEmpty() && marker == null, onClick = { toggleRecording() },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                Text(if (active != null) "■ Termina viaggio" else "● Registra viaggio")
+            }
+            Text(when {
+                active != null && summary.isNotEmpty() -> "Registrazione attiva · $summary"
+                active != null -> "Registrazione attiva"
+                else -> "Consigliato prima di partire"
+            }, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                modifier = Modifier.weight(1f))
+        }
+        return
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Viaggi", style = MaterialTheme.typography.titleLarge)
         if (source == "OBD") Row {
@@ -208,22 +243,9 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             Text("Salva coordinate GPS", Modifier.padding(12.dp))
         }
         if (source.isEmpty()) Text("Per registrare, apri Live e collegati oppure avvia il simulatore.")
-        Button(enabled = source.isNotEmpty() && marker == null, onClick = {
-            if (active != null) {
-                AppSessionLog.log("trip_stopped", mapOf("file_name" to active?.name, "summary" to summary, "markers" to markers))
-                active?.let { AppSessionLog.attach("trip", it, "Viaggio ${it.name}") }
-                active = null
-            } else {
-                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
-                selected = "$stamp-$source.csv"
-                start = SystemClock.elapsedRealtime()
-                active = File(folder, selected)
-                AppSessionLog.attach("trip", active!!, "Viaggio $selected")
-                AppSessionLog.log("trip_started", mapOf("source" to source, "file_name" to selected, "gps_enabled" to gps))
-                message = ""
-                summary = ""
-            }
-        }) { Text(if (active != null) "Termina viaggio" else "Registra viaggio") }
+        Button(enabled = source.isNotEmpty() && marker == null, onClick = { toggleRecording() }) {
+            Text(if (active != null) "Termina viaggio" else "Registra viaggio")
+        }
         if (summary.isNotEmpty()) Text("Stime ultima sessione · $summary")
         if (active != null) {
             Text("Registrazione in primo piano · $source")
