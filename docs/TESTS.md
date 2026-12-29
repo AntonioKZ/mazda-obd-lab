@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.5.6 · tooltip indicatori e leggende Grafici
+Test aggiunti `IndicatorHelpTest`: inventario completo Sport/Consumi/serie Grafici, campi tooltip non vuoti e dettagliati, dichiarazioni stima/non diagnosi per marcia/potenza/consumi/DPF, geometria leggende su pannelli conservativi HONOR verticale/orizzontale con fontScale 1/1,5/2 e statistiche compatte. Mock tooltip/grafici è anteprima layout, non screenshot HONOR; prova HONOR resta il verdetto.
+
 ## Sky-D Cockpit 1.5.5 · Potenza, grafici, icona
 - Test modello potenza scenari noti/minimo/fallback/calibrazione, smoothing/picchi, finestre/statistiche/gap/downsampling/layout grafici e risorse icona.
 

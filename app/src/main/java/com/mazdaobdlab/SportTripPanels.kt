@@ -2,6 +2,7 @@ package com.mazdaobdlab
 
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -18,6 +19,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -53,11 +58,19 @@ private fun levelColor(level: GaugeLevel): Color = when (level) {
 private fun FullCell(
     modifier: Modifier = Modifier,
     accent: Color = panelEdge,
+    onClick: (() -> Unit)? = null,
+    clickDescription: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(13.dp)
+    val clickModifier = if (onClick == null) modifier else modifier
+        .semantics {
+            role = Role.Button
+            if (clickDescription != null) contentDescription = clickDescription
+        }
+        .clickable(onClick = onClick)
     Surface(
-        modifier.background(
+        clickModifier.background(
             Brush.linearGradient(listOf(carbonB, carbonA, Color(0xFF0B141C))), shape
         ).border(1.dp, accent.copy(alpha = 0.72f), shape),
         shape = shape, color = Color.Transparent
@@ -73,12 +86,14 @@ private fun Gauge(
     zones: List<GaugeZone> = listOf(GaugeZone(min, max, GaugeLevel.NORMAL)),
     minorStep: Double, majorStep: Double, labelStep: Double,
     labelScale: Double = 1.0,
-    qualityText: String = "", fontFactor: Float = 1f, showDetails: Boolean = true
+    qualityText: String = "", fontFactor: Float = 1f, showDetails: Boolean = true,
+    onClick: (() -> Unit)? = null
 ) {
     val level = gaugeLevel(value, zones)
     val active = levelColor(level)
     val measurer = rememberTextMeasurer()
-    FullCell(modifier, accent = if (level == GaugeLevel.NEUTRAL) panelEdge else active) {
+    FullCell(modifier, accent = if (level == GaugeLevel.NEUTRAL) panelEdge else active,
+        onClick = onClick, clickDescription = "Spiega indicatore $label") {
         Text(label.uppercase(Locale.ROOT), color = Color(0xFFD7E6EF),
             fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Black,
             textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -220,9 +235,10 @@ private fun MiniMetric(
     label: String, value: String, detail: String = "", modifier: Modifier = Modifier,
     fontFactor: Float = 1f, showDetails: Boolean = true, valueSize: Float = 18f,
     barFraction: Double? = null, level: GaugeLevel = GaugeLevel.NEUTRAL,
-    barReverseGradient: Boolean = false
+    barReverseGradient: Boolean = false, onClick: (() -> Unit)? = null
 ) {
-    FullCell(modifier, accent = if (level == GaugeLevel.NEUTRAL) panelEdge else levelColor(level)) {
+    FullCell(modifier, accent = if (level == GaugeLevel.NEUTRAL) panelEdge else levelColor(level),
+        onClick = onClick, clickDescription = "Spiega indicatore $label") {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             Text(label.uppercase(Locale.ROOT), color = Color(0xFFB9CFDD),
                 fontSize = (9.5f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1,
@@ -241,10 +257,11 @@ private fun MiniMetric(
 @Composable
 private fun GearCell(
     gearLabel: String, gearSource: String, actualGearFresh: Boolean, rpm: Double?,
-    modifier: Modifier = Modifier, fontFactor: Float = 1f
+    modifier: Modifier = Modifier, fontFactor: Float = 1f, onClick: (() -> Unit)? = null
 ) {
     val rpmLevel = gaugeLevel(rpm, SportGaugeZones.rpm)
-    FullCell(modifier, accent = if (actualGearFresh) gaugeNormal else gaugeCaution) {
+    FullCell(modifier, accent = if (actualGearFresh) gaugeNormal else gaugeCaution,
+        onClick = onClick, clickDescription = "Spiega indicatore marcia") {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -277,6 +294,7 @@ private fun GearCell(
 }
 
 private data class SportMetric(
+    val helpId: String,
     val label: String, val value: String, val detail: String,
     val barFraction: Double? = null, val level: GaugeLevel = GaugeLevel.NEUTRAL,
     val barReverseGradient: Boolean = false
@@ -301,6 +319,7 @@ internal fun SportPanel(
     power: PowerEstimate? = null,
     peakPowerKw: Double? = null
 ) {
+    var selectedHelp by remember { mutableStateOf<IndicatorHelpRequest?>(null) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500L) } }
     val speed = timedValues[0x0D]; val rpm = timedValues[0x0C]
@@ -321,31 +340,31 @@ internal fun SportPanel(
     }
     val railBar = rail?.value?.div(100.0)
     val metrics = listOf(
-        SportMetric("Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
+        SportMetric("power", "Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
             "±${power?.uncertaintyPercent.fmt(0)}% · picco ${peakPowerKw.fmt(0)} kW · non banco",
             gaugeFraction(power?.engineKw, 0.0, 130.0), SportGaugeZones.barLevel(power?.engineKw, 75.0, 105.0)),
-        SportMetric("MAP", "${map?.value.fmt(0)} kPa", quality(map, now),
+        SportMetric("map", "MAP", "${map?.value.fmt(0)} kPa", quality(map, now),
             gaugeFraction(map?.value, 0.0, 300.0), SportGaugeZones.barLevel(map?.value, 230.0, 270.0)),
-        SportMetric("Boost richiesto", "${boost?.value.fmt(0)} kPa", quality(boost, now),
+        SportMetric("boost", "Boost richiesto", "${boost?.value.fmt(0)} kPa", quality(boost, now),
             gaugeFraction(boost?.value, 0.0, 300.0), SportGaugeZones.barLevel(boost?.value, 230.0, 270.0)),
-        SportMetric("Rail", railBar?.let { "%.0f bar".format(Locale.ROOT, it) } ?: "— bar", quality(rail, now),
+        SportMetric("rail", "Rail", railBar?.let { "%.0f bar".format(Locale.ROOT, it) } ?: "— bar", quality(rail, now),
             gaugeFraction(railBar, 0.0, 2200.0), SportGaugeZones.barLevel(railBar, 1900.0, 2050.0)),
-        SportMetric("Pedale", "${pedal?.value.fmt(0)} %", quality(pedal, now),
+        SportMetric("pedal", "Pedale", "${pedal?.value.fmt(0)} %", quality(pedal, now),
             gaugeFraction(pedal?.value, 0.0, 100.0), SportGaugeZones.barLevel(pedal?.value, 70.0, 92.0)),
-        SportMetric("EGT1", "${egt?.value.fmt(0)} °C", quality(egt, now),
+        SportMetric("egt", "EGT1", "${egt?.value.fmt(0)} °C", quality(egt, now),
             gaugeFraction(egt?.value, 0.0, 850.0), SportGaugeZones.barLevel(egt?.value, 650.0, 760.0)),
-        SportMetric("Consumo ist.", "${instantConsumptionL100.fmt(1)} L/100", "stima",
+        SportMetric("instant_consumption", "Consumo ist.", "${instantConsumptionL100.fmt(1)} L/100", "stima",
             gaugeFraction(instantConsumptionL100, 0.0, 20.0),
             SportGaugeZones.barLevel(instantConsumptionL100, 10.0, 15.0)),
-        SportMetric("Tensione ECU", "${ecuVoltage?.value.fmt(2)} V", quality(ecuVoltage, now),
+        SportMetric("ecu_voltage", "Tensione ECU", "${ecuVoltage?.value.fmt(2)} V", quality(ecuVoltage, now),
             gaugeFraction(ecuVoltage?.value, 0.0, 16.0), SportGaugeZones.voltageLevel(ecuVoltage?.value)),
-        SportMetric("Adattatore", adapterVoltage?.let { "%.1f V".format(Locale.ROOT, it) } ?: "— V", "ATRV",
+        SportMetric("adapter_voltage", "Adattatore", adapterVoltage?.let { "%.1f V".format(Locale.ROOT, it) } ?: "— V", "ATRV",
             gaugeFraction(adapterVoltage, 0.0, 16.0), SportGaugeZones.voltageLevel(adapterVoltage)),
-        SportMetric("DPF trigger", "${trigger?.value.fmt(1)} %", quality(trigger, now),
+        SportMetric("dpf_trigger", "DPF trigger", "${trigger?.value.fmt(1)} %", quality(trigger, now),
             gaugeFraction(trigger?.value, 0.0, 100.0), SportGaugeZones.barLevel(trigger?.value, 60.0, 85.0)),
-        SportMetric("DPF PM_ACC", "${pm?.value.fmt(3)} g/L", quality(pm, now),
+        SportMetric("dpf_pm", "DPF PM_ACC", "${pm?.value.fmt(3)} g/L", quality(pm, now),
             gaugeFraction(pm?.value, 0.0, 6.0), SportGaugeZones.barLevel(pm?.value, 3.0, 5.0)),
-        SportMetric("Da rigeneraz.", "${regenDistance?.value.fmt(1)} km", quality(regenDistance, now),
+        SportMetric("dpf_distance", "Da rigeneraz.", "${regenDistance?.value.fmt(1)} km", quality(regenDistance, now),
             gaugeFraction(regenDistance?.value, 0.0, 500.0),
             SportGaugeZones.barLevel(regenDistance?.value, 350.0, 450.0))
     )
@@ -358,26 +377,35 @@ internal fun SportPanel(
                 Row(Modifier.fillMaxWidth().weight(layout.rowWeights[0]), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.speed, minorStep = 10.0, majorStep = 20.0, labelStep = 40.0,
-                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("speed", "${speed?.value.fmt(0)} km/h", quality(speed, now)) })
                     GearCell(gearLabel, gearSource, actualGearFresh, rpm?.value,
-                        Modifier.weight(0.82f).fillMaxHeight(), layout.fontFactor)
+                        Modifier.weight(0.82f).fillMaxHeight(), layout.fontFactor,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("gear", gearLabel, gearSource,
+                            "Giri attuali: ${rpm?.value.fmt(0)} rpm · rapporto: ${gearEstimate.rpmPerKmh.fmt(1)} rpm/(km/h)") })
                     Gauge("Giri x1000", rpm?.value, 0.0, 5000.0, "rpm", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.rpm, minorStep = 250.0, majorStep = 500.0, labelStep = 1000.0, labelScale = 0.001,
                         qualityText = quality(rpm, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("rpm", "${rpm?.value.fmt(0)} rpm", quality(rpm, now)) })
                 }
                 Row(Modifier.fillMaxWidth().weight(layout.rowWeights[1]), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Gauge("Acqua", coolant?.value, 0.0, 130.0, "°C", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.coolant, minorStep = 10.0, majorStep = 20.0, labelStep = 20.0,
                         qualityText = quality(coolant, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("coolant", "${coolant?.value.fmt(0)} °C", quality(coolant, now)) })
                     Gauge("Olio", oil?.value, 0.0, 150.0, "°C", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.oil, minorStep = 10.0, majorStep = 25.0, labelStep = 50.0,
                         qualityText = quality(oil, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("oil", "${oil?.value.fmt(0)} °C", quality(oil, now)) })
                     MiniMetric("Rapporto giri/vel.", gearEstimate.rpmPerKmh?.let {
                         "%.1f".format(Locale.ROOT, it) } ?: "—", "rpm per km/h · stima marcia",
-                        Modifier.weight(0.82f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 20f)
+                        Modifier.weight(0.82f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 20f,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("ratio",
+                            "${gearEstimate.rpmPerKmh.fmt(1)} rpm/(km/h)", gearEstimate.source,
+                            "Marcia mostrata: $gearLabel · confidenza stima ${gearEstimate.confidencePercent}%") })
                 }
                 metrics.chunked(4).forEachIndexed { index, row ->
                     Row(Modifier.fillMaxWidth().weight(layout.rowWeights[index + 2]),
@@ -385,7 +413,8 @@ internal fun SportPanel(
                         row.forEach { metric ->
                             MiniMetric(metric.label, metric.value, metric.detail,
                                 Modifier.weight(1f).fillMaxHeight(), layout.fontFactor,
-                                layout.showDetails, 17f, metric.barFraction, metric.level)
+                                layout.showDetails, 17f, metric.barFraction, metric.level,
+                                onClick = { selectedHelp = IndicatorHelpCatalog.request(metric.helpId, metric.value, metric.detail) })
                         }
                     }
                 }
@@ -393,21 +422,27 @@ internal fun SportPanel(
                 Row(Modifier.fillMaxWidth().weight(layout.rowWeights[0]), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.speed, minorStep = 10.0, majorStep = 20.0, labelStep = 40.0,
-                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("speed", "${speed?.value.fmt(0)} km/h", quality(speed, now)) })
                     GearCell(gearLabel, gearSource, actualGearFresh, rpm?.value,
-                        Modifier.weight(0.72f).fillMaxHeight(), layout.fontFactor)
+                        Modifier.weight(0.72f).fillMaxHeight(), layout.fontFactor,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("gear", gearLabel, gearSource,
+                            "Giri attuali: ${rpm?.value.fmt(0)} rpm · rapporto: ${gearEstimate.rpmPerKmh.fmt(1)} rpm/(km/h)") })
                     Gauge("Giri x1000", rpm?.value, 0.0, 5000.0, "rpm", modifier = Modifier.weight(1f).fillMaxHeight(),
                         zones = SportGaugeZones.rpm, minorStep = 250.0, majorStep = 500.0, labelStep = 1000.0, labelScale = 0.001,
                         qualityText = quality(rpm, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("rpm", "${rpm?.value.fmt(0)} rpm", quality(rpm, now)) })
                     Gauge("Acqua", coolant?.value, 0.0, 130.0, "°C", modifier = Modifier.weight(0.82f).fillMaxHeight(),
                         zones = SportGaugeZones.coolant, minorStep = 10.0, majorStep = 20.0, labelStep = 20.0,
                         qualityText = quality(coolant, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("coolant", "${coolant?.value.fmt(0)} °C", quality(coolant, now)) })
                     Gauge("Olio", oil?.value, 0.0, 150.0, "°C", modifier = Modifier.weight(0.82f).fillMaxHeight(),
                         zones = SportGaugeZones.oil, minorStep = 10.0, majorStep = 25.0, labelStep = 50.0,
                         qualityText = quality(oil, now),
-                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request("oil", "${oil?.value.fmt(0)} °C", quality(oil, now)) })
                 }
                 Column(Modifier.fillMaxWidth().weight(layout.rowWeights[1]),
                     verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -416,7 +451,8 @@ internal fun SportPanel(
                             row.forEach { metric ->
                                 MiniMetric(metric.label, metric.value, metric.detail,
                                     Modifier.weight(1f).fillMaxHeight(), layout.fontFactor,
-                                    layout.showDetails, 16f, metric.barFraction, metric.level)
+                                    layout.showDetails, 16f, metric.barFraction, metric.level,
+                                    onClick = { selectedHelp = IndicatorHelpCatalog.request(metric.helpId, metric.value, metric.detail) })
                             }
                         }
                     }
@@ -424,6 +460,7 @@ internal fun SportPanel(
             }
         }
     }
+    IndicatorHelpDialog(selectedHelp) { selectedHelp = null }
 }
 
 private fun durationText(ms: Long): String {
@@ -433,30 +470,42 @@ private fun durationText(ms: Long): String {
 
 @Composable
 private fun ConsumptionCard(
-    title: String, summary: ConsumptionSummary, pricePerLitre: Double?,
+    title: String, scopeHelpId: String, summary: ConsumptionSummary, pricePerLitre: Double?,
     modifier: Modifier = Modifier, fontFactor: Float = 1f, showDetails: Boolean = true,
-    columns: Int = 4
+    columns: Int = 4, onHelp: (IndicatorHelpRequest) -> Unit = {}
 ) {
     FullCell(modifier) {
-        Text(title, fontSize = (14f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        Text("ⓘ $title", fontSize = (14f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+                .semantics { role = Role.Button; contentDescription = "Spiega accumulatore $title" }
+                .clickable {
+                    onHelp(IndicatorHelpCatalog.request(scopeHelpId,
+                        "%.2f km · %s L/100 · %.3f L".format(Locale.ROOT, summary.distanceKm,
+                            summary.averageConsumptionL100.fmt(2), summary.litresUsed),
+                        "campioni ${summary.samples}"))
+                })
         val rows = listOf(
-            "Km" to "%.2f".format(Locale.ROOT, summary.distanceKm),
-            "Consumo medio" to "${summary.averageConsumptionL100.fmt(2)} L/100",
-            "Litri stimati" to "%.3f L".format(Locale.ROOT, summary.litresUsed),
-            "Costo stimato" to (ConsumptionMath.cost(summary.litresUsed, pricePerLitre)
-                ?.let { "%.2f €".format(Locale.ROOT, it) } ?: "— €"),
-            "Tempo" to durationText(summary.elapsedMs),
-            "In movimento" to durationText(summary.movingMs),
-            "Velocità media" to "${summary.averageSpeedKmh.fmt(1)} km/h",
-            "Max / soste" to "%.0f km/h · %d".format(Locale.ROOT, summary.maxSpeedKmh, summary.stops)
+            Triple("distance", "Km", "%.2f".format(Locale.ROOT, summary.distanceKm)),
+            Triple("average_consumption", "Consumo medio", "${summary.averageConsumptionL100.fmt(2)} L/100"),
+            Triple("litres", "Litri stimati", "%.3f L".format(Locale.ROOT, summary.litresUsed)),
+            Triple("cost", "Costo stimato", (ConsumptionMath.cost(summary.litresUsed, pricePerLitre)
+                ?.let { "%.2f €".format(Locale.ROOT, it) } ?: "— €")),
+            Triple("elapsed", "Tempo", durationText(summary.elapsedMs)),
+            Triple("moving", "In movimento", durationText(summary.movingMs)),
+            Triple("average_speed", "Velocità media", "${summary.averageSpeedKmh.fmt(1)} km/h"),
+            Triple("max_stops", "Max / soste", "%.0f km/h · %d".format(Locale.ROOT, summary.maxSpeedKmh, summary.stops))
         )
         Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             rows.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { (label, value) ->
+                    row.forEach { (helpId, label, value) ->
                         MiniMetric(label, value, modifier = Modifier.weight(1f).fillMaxHeight(),
-                            fontFactor = fontFactor, showDetails = showDetails, valueSize = 15f)
+                            fontFactor = fontFactor, showDetails = showDetails, valueSize = 15f,
+                            onClick = {
+                                onHelp(IndicatorHelpCatalog.request(helpId, value,
+                                    "accumulatore: $title · campioni ${summary.samples}"))
+                            })
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -493,6 +542,7 @@ internal fun ConsumptionPanel(
     powerCalibration: Double = 1.0,
     onPowerSettingsChanged: (Double, Double) -> Unit = { _, _ -> }
 ) {
+    var selectedHelp by remember { mutableStateOf<IndicatorHelpRequest?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var priceText by remember(pricePerLitre, showSettings) { mutableStateOf(pricePerLitre?.toString().orEmpty()) }
     var capacityText by remember(tankCapacityLitres, showSettings) { mutableStateOf(tankCapacityLitres.toString()) }
@@ -508,11 +558,11 @@ internal fun ConsumptionPanel(
         val layout = consumptionFullscreenLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
         val gap = layout.gapDp.dp
         val topMetrics = listOf(
-            SportMetric("Consumo istantaneo", "${instantL100.fmt(1)} L/100", "stima · >5 km/h",
+            SportMetric("instant_consumption", "Consumo istantaneo", "${instantL100.fmt(1)} L/100", "stima · >5 km/h",
                 gaugeFraction(instantL100, 0.0, 20.0), SportGaugeZones.barLevel(instantL100, 10.0, 15.0)),
-            SportMetric("Portata", "${flowLph.fmt(2)} L/h", flowSource,
+            SportMetric("flow", "Portata", "${flowLph.fmt(2)} L/h", flowSource,
                 gaugeFraction(flowLph, 0.0, 15.0), SportGaugeZones.barLevel(flowLph, 9.0, 12.0)),
-            SportMetric("Livello serbatoio", "${fuelLevelPercent.fmt(0)} %",
+            SportMetric("fuel_level", "Livello serbatoio", "${fuelLevelPercent.fmt(0)} %",
                 litresInTank?.let { "≈ %.1f L".format(Locale.ROOT, it) } ?: "litri n/d",
                 gaugeFraction(fuelLevelPercent, 0.0, 100.0), when {
                     fuelLevelPercent == null -> GaugeLevel.NEUTRAL
@@ -520,7 +570,7 @@ internal fun ConsumptionPanel(
                     fuelLevelPercent < 30.0 -> GaugeLevel.CAUTION
                     else -> GaugeLevel.NORMAL
                 }, barReverseGradient = true),
-            SportMetric("Autonomia stimata", range?.let { "%.0f km".format(Locale.ROOT, it) } ?: "— km",
+            SportMetric("range", "Autonomia stimata", range?.let { "%.0f km".format(Locale.ROOT, it) } ?: "— km",
                 "livello/capacità/consumo", gaugeFraction(range, 0.0, 800.0), when {
                     range == null -> GaugeLevel.NEUTRAL
                     range < 80.0 -> GaugeLevel.DANGER
@@ -529,16 +579,16 @@ internal fun ConsumptionPanel(
                 }, barReverseGradient = true)
         )
         val bottomMetrics = listOf(
-            SportMetric("Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
+            SportMetric("power", "Potenza stimata", "${power?.engineKw.fmt(0)} kW · ${power?.engineCv.fmt(0)} CV",
                 "±${power?.uncertaintyPercent.fmt(0)}% · picchi S ${peakSessionKw.fmt(0)} / V ${peakTripKw.fmt(0)} kW",
                 gaugeFraction(power?.engineKw, 0.0, 130.0), SportGaugeZones.barLevel(power?.engineKw, 75.0, 105.0)),
-            SportMetric("DPF da rigenerazione", "${dpfDistanceKm.fmt(1)} km", "contatore ${dpfRegenCount.fmt(0)}",
+            SportMetric("dpf_distance_count", "DPF da rigenerazione", "${dpfDistanceKm.fmt(1)} km", "contatore ${dpfRegenCount.fmt(0)}",
                 gaugeFraction(dpfDistanceKm, 0.0, 500.0),
                 SportGaugeZones.barLevel(dpfDistanceKm, 350.0, 450.0)),
-            SportMetric("Baseline", "${baselineAverageL100.fmt(2)} L/100", baselineLabel,
+            SportMetric("baseline", "Baseline", "${baselineAverageL100.fmt(2)} L/100", baselineLabel,
                 gaugeFraction(baselineAverageL100, 0.0, 12.0),
                 SportGaugeZones.barLevel(baselineAverageL100, 7.0, 9.0)),
-            SportMetric("Viaggio precedente", previousTrip?.let {
+            SportMetric("previous_trip", "Viaggio precedente", previousTrip?.let {
                 "%.1f km · %s L/100".format(Locale.ROOT, it.distanceKm, it.averageConsumptionL100.fmt(2)) } ?: "—",
                 "Δ attuale ${delta?.let { "%+.2f".format(Locale.ROOT, it) } ?: "n/d"} L/100",
                 gaugeFraction(previousTrip?.averageConsumptionL100, 0.0, 12.0),
@@ -550,27 +600,34 @@ internal fun ConsumptionPanel(
                     MiniMetric(metric.label, metric.value, metric.detail,
                         Modifier.weight(1f).fillMaxHeight(), layout.fontFactor,
                         layout.showDetails, 19f, metric.barFraction, metric.level,
-                        metric.barReverseGradient)
+                        metric.barReverseGradient,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request(metric.helpId, metric.value, metric.detail) })
                 }
             }
             if (!layout.landscape) {
                 Column(Modifier.fillMaxWidth().weight(layout.rowWeights[1]),
                     verticalArrangement = Arrangement.spacedBy(gap)) {
-                    ConsumptionCard("Sessione connessione", session, pricePerLitre,
-                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
-                    ConsumptionCard("Viaggio", trip, pricePerLitre,
-                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
-                    ConsumptionCard("Da ultimo rifornimento", refuel, pricePerLitre,
-                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
+                    ConsumptionCard("Sessione connessione", "session_scope", session, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4,
+                        onHelp = { selectedHelp = it })
+                    ConsumptionCard("Viaggio", "trip_scope", trip, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4,
+                        onHelp = { selectedHelp = it })
+                    ConsumptionCard("Da ultimo rifornimento", "refuel_scope", refuel, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4,
+                        onHelp = { selectedHelp = it })
                 }
             } else {
                 Row(Modifier.fillMaxWidth().weight(layout.rowWeights[1]), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    ConsumptionCard("Sessione", session, pricePerLitre,
-                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
-                    ConsumptionCard("Viaggio", trip, pricePerLitre,
-                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
-                    ConsumptionCard("Rifornimento", refuel, pricePerLitre,
-                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
+                    ConsumptionCard("Sessione", "session_scope", session, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2,
+                        onHelp = { selectedHelp = it })
+                    ConsumptionCard("Viaggio", "trip_scope", trip, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2,
+                        onHelp = { selectedHelp = it })
+                    ConsumptionCard("Rifornimento", "refuel_scope", refuel, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2,
+                        onHelp = { selectedHelp = it })
                 }
             }
             Row(Modifier.fillMaxWidth().weight(layout.rowWeights[2]), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -578,17 +635,31 @@ internal fun ConsumptionPanel(
                     MiniMetric(metric.label, metric.value, metric.detail,
                         Modifier.weight(1f).fillMaxHeight(), layout.fontFactor,
                         layout.showDetails, 16f, metric.barFraction, metric.level,
-                        metric.barReverseGradient)
+                        metric.barReverseGradient,
+                        onClick = { selectedHelp = IndicatorHelpCatalog.request(metric.helpId, metric.value, metric.detail) })
                 }
-                Button(onClick = { showSettings = true }, modifier = Modifier.weight(0.78f).fillMaxHeight(),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-                    Text("Impostazioni\nreset", textAlign = TextAlign.Center,
-                        fontSize = (12f * layout.fontFactor).sp, lineHeight = (14f * layout.fontFactor).sp)
+                Column(Modifier.weight(0.78f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(onClick = { showSettings = true }, modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                        Text("Impostazioni\nreset", textAlign = TextAlign.Center,
+                            fontSize = (12f * layout.fontFactor).sp, lineHeight = (14f * layout.fontFactor).sp)
+                    }
+                    OutlinedButton(onClick = {
+                        selectedHelp = IndicatorHelpCatalog.request("settings",
+                            "prezzo ${pricePerLitre.fmt(3)} €/L · serbatoio ${tankCapacityLitres.fmt(1)} L",
+                            "massa ${vehicleMassKg.fmt(0)} kg · calibrazione ×${powerCalibration.fmt(2)}")
+                    }, modifier = Modifier.fillMaxWidth().weight(0.62f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                        Text("ⓘ Spiega", textAlign = TextAlign.Center,
+                            fontSize = (11f * layout.fontFactor).sp, maxLines = 1)
+                    }
                 }
             }
         }
     }
 
+    IndicatorHelpDialog(selectedHelp) { selectedHelp = null }
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
