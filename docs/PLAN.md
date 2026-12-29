@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.4.1 · correzione crash avvio
+Obiettivo: correggere apertura/chiusura immediata 1.4.0 su HONOR senza perdere UI compatta/correzioni 1.4. Causa dimostrata da confronto DEX: 1.298 classi della 1.3.2 funzionante assenti nella 1.4.0 (AndroidX Core/Lifecycle Compose/ViewModel/Emoji2/Graphics Path), mentre manifest/UI le richiedevano. Accettazione: ricompilazione con dipendenze runtime complete, zero classi dipendenza 1.3.2 mancanti, zero duplicati, test JVM/Python, packaging/firma verificati, stessa firma 1.4.0, poi prova HONOR installazione/apertura come verdetto.
+
 ## Sky-D Cockpit 1.4.0 · dashboard densa e correzioni dati
 Obiettivo: liberare la Live dal grande pannello export/log, vedere più valori su HONOR verticale/orizzontale e correggere limiti osservati nella sessione 1.3.2. Header compatto, export sempre raggiungibile, dettagli log espandibili chiusi di default, toggle Più dati, griglia 2/3/4 colonne, preset arricchiti, Registra viaggio evidente ma compatto. Qualità FRESH/STALE reale, ATRV ogni 30 s, 01A4 non chiamato marcia, EGR saturo marcato, 018B zero non disponibile, viaggio schema 5 generato dagli snapshot se registrazione esplicita assente. Accettazione: test JVM/Python/CI, APK packaging verificato, poi prova HONOR verticale/orizzontale e ZIP reale.
 

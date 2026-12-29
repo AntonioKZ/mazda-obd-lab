@@ -11,6 +11,7 @@ import java.io.File
 import org.json.JSONObject
 import android.os.SystemClock
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,10 +32,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runCatching { AppSessionLog.start(this) }
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFF67E6CE), background = Color(0xFF0B151D)
-            )) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Lab() } }
+        runCatching {
+            setContent {
+                MaterialTheme(colorScheme = darkColorScheme(
+                    primary = Color(0xFF67E6CE), background = Color(0xFF0B151D)
+                )) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Lab() } }
+            }
+        }.onFailure { error ->
+            runCatching { AppSessionLog.log("startup_ui_error", mapOf("error" to (error.message ?: error.javaClass.simpleName))) }
+            setContentView(TextView(this).apply {
+                text = "Sky-D Cockpit v${BuildConfig.VERSION_NAME}\n\nErrore di avvio interfaccia:\n${error.javaClass.simpleName}: ${error.message ?: "errore sconosciuto"}\n\nChiudi e riapri l'app; se persiste, invia questo messaggio a Giacomina."
+                textSize = 18f
+                setPadding(48, 64, 48, 48)
+            })
         }
     }
 
