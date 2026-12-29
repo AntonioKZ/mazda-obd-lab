@@ -7,7 +7,9 @@ internal data class TimedSample(
     val command: String,
     val elapsedMs: Long,
     val utcMs: Long,
-    val values: Map<String, Double>
+    val values: Map<String, Double>,
+    /** Keys actually refreshed by this response; context values are not new samples. */
+    val freshKeys: Set<String> = values.keys
 )
 
 internal data class SustainedError(
@@ -77,12 +79,14 @@ internal object Diagnostics {
         minPedalPercent: Double = 0.0,
         minRpm: Double = 0.0
     ): SustainedError {
-        val requests = samples.mapNotNull { s -> s.values[requestedKey]?.let { s to it } }
+        val requests = samples.filter { requestedKey in it.freshKeys }
+            .mapNotNull { s -> s.values[requestedKey]?.let { s to it } }
             .filter { (s, _) ->
                 (s.values["0149"] ?: s.values["pedal_percent"] ?: 100.0) >= minPedalPercent &&
                     (s.values["010C"] ?: s.values["rpm"] ?: Double.MAX_VALUE) >= minRpm
             }.sortedBy { it.first.elapsedMs }
-        val actual = samples.mapNotNull { s -> s.values[actualKey]?.let { s.elapsedMs to it } }
+        val actual = samples.filter { actualKey in it.freshKeys }
+            .mapNotNull { s -> s.values[actualKey]?.let { s.elapsedMs to it } }
         val errors = requests.mapNotNull { (s, requested) ->
             interpolate(actual, s.elapsedMs)?.let { s.elapsedMs to (it - requested) }
         }
@@ -122,25 +126,38 @@ internal object Diagnostics {
             "0169_b_cmd_pct", "0169_b_act_pct", "0171_cmd_pct", "0171_act_pct",
             "017A_delta_kpa", "0105", "015C"
         )
-        return keys.associateWith { key -> stats(idle.mapNotNull { it.values[key] }) }
+        return keys.associateWith { key ->
+            stats(idle.filter { key in it.freshKeys }.mapNotNull { it.values[key] })
+        }
             .filterValues { it.count > 0 }
     }
 
-    /** Δp binned by fresh-air MAF; temperature medians travel with each bin. */
+    /**
+     * Δp binned by fresh-air MAF. Each fresh Δp response is counted once and
+     * paired with the nearest fresh MAF response within 1.5 s; stale context
+     * copies in other command samples never inflate the count.
+     */
     fun dpfCurve(samples: List<TimedSample>, binWidthGps: Int = 10): List<DpfCurvePoint> {
         require(binWidthGps > 0)
-        return samples.groupBy { s ->
-            s.values["0166_maf_gps"]?.takeIf { it.isFinite() && it >= 0 }
-                ?.let { (it / binWidthGps).toInt() * binWidthGps }
-        }.filterKeys { it != null }.mapNotNull { (bin, rows) ->
-            val deltas = rows.mapNotNull { it.values["017A_delta_kpa"] }
-            val median = percentile(deltas, 0.5) ?: return@mapNotNull null
+        val maf = samples.filter { "0166_maf_gps" in it.freshKeys }
+            .mapNotNull { s -> s.values["0166_maf_gps"]?.takeIf { it.isFinite() && it >= 0 }?.let { s.elapsedMs to it } }
+            .sortedBy { it.first }
+        if (maf.isEmpty()) return emptyList()
+        data class Pairing(val bin: Int, val delta: Double, val egt: Double?, val coolant: Double?)
+        val pairings = samples.filter { "017A_delta_kpa" in it.freshKeys }.mapNotNull { s ->
+            val delta = s.values["017A_delta_kpa"]?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val nearest = maf.minByOrNull { kotlin.math.abs(it.first - s.elapsedMs) } ?: return@mapNotNull null
+            if (kotlin.math.abs(nearest.first - s.elapsedMs) > 1_500) return@mapNotNull null
+            Pairing((nearest.second / binWidthGps).toInt() * binWidthGps, delta,
+                s.values["0178_egt1_c"], s.values["0105"])
+        }
+        return pairings.groupBy { it.bin }.map { (bin, rows) ->
             DpfCurvePoint(
-                mafBinGps = bin!!,
-                count = deltas.size,
-                deltaMedianKpa = median,
-                egtMedianC = percentile(rows.mapNotNull { it.values["0178_egt1_c"] }, 0.5),
-                coolantMedianC = percentile(rows.mapNotNull { it.values["0105"] }, 0.5)
+                mafBinGps = bin,
+                count = rows.size,
+                deltaMedianKpa = percentile(rows.map { it.delta }, 0.5)!!,
+                egtMedianC = percentile(rows.mapNotNull { it.egt }, 0.5),
+                coolantMedianC = percentile(rows.mapNotNull { it.coolant }, 0.5)
             )
         }.sortedBy { it.mafBinGps }
     }

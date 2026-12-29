@@ -26,7 +26,7 @@ import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-internal val columns = listOf("utc_ms", "elapsed_ms", "source", "latitude", "longitude", "accuracy_m") +
+internal val columns = listOf("utc_ms", "elapsed_ms", "source", "segment_index", "latitude", "longitude", "accuracy_m") +
     Obd.metrics.keys.sorted().map { Obd.command(it) } +
     listOf("schema_version", "session_utc_ms", "focus", "event_ms") + Powertrain.signals.map { it.key } + LiveDiesel.columns
 
@@ -49,7 +49,7 @@ internal fun exportTrip(file: File, output: OutputStream, json: Boolean) {
                 val cell = cells[index]
                 record.put(key, when {
                     cell.isEmpty() -> JSONObject.NULL
-                    key == "source" -> cell
+                    key == "source" || key == "trip_source" -> cell
                     key.endsWith("_ms") -> cell.toLong()
                     else -> cell.toDouble()
                 })
@@ -90,6 +90,48 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
     var markerNote by rememberSaveable { mutableStateOf("") }
     var markerNoteSaved by remember { mutableStateOf(false) }
     var start by remember { mutableLongStateOf(0L) }
+    val prefs = remember { context.getSharedPreferences("sky-d-trip", android.content.Context.MODE_PRIVATE) }
+    var armed by remember { mutableStateOf(prefs.getBoolean("trip_armed", false)) }
+    var activeSegment by remember { mutableIntStateOf(-1) }
+    var activeSamples by remember { mutableIntStateOf(0) }
+    fun setArmed(value: Boolean) {
+        armed = value
+        prefs.edit().putBoolean("trip_armed", value).apply()
+    }
+    fun closeSegment(reason: String, disarm: Boolean) {
+        val file = active ?: run {
+            if (disarm) setArmed(false)
+            return
+        }
+        AppSessionLog.log("trip_stopped", mapOf(
+            "file_name" to file.name, "summary" to summary, "markers" to markers,
+            "segment_index" to activeSegment, "samples" to activeSamples,
+            "reason" to reason, "armed_for_resume" to (armed && !disarm)))
+        AppSessionLog.attach("trip", file, "Viaggio segmento ${activeSegment + 1} · ${file.name}", "recorded_segment")
+        active = null
+        activeSegment = -1
+        activeSamples = 0
+        if (disarm) setArmed(false)
+        onTripState(false, true)
+    }
+    fun startSegment(resumed: Boolean) {
+        if (active != null || source.isEmpty()) return
+        val segment = prefs.getInt("trip_segment_index", 0)
+        prefs.edit().putInt("trip_segment_index", segment + 1).apply()
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
+        selected = "$stamp-$source.csv"
+        start = SystemClock.elapsedRealtime()
+        activeSegment = segment
+        activeSamples = 0
+        active = File(folder, selected)
+        AppSessionLog.attach("trip", active!!, "Viaggio segmento ${segment + 1} · $selected", "recorded_segment")
+        AppSessionLog.log(if (resumed) "trip_segment_started" else "trip_started", mapOf(
+            "source" to source, "file_name" to selected, "gps_enabled" to gps,
+            "segment_index" to segment, "resumed_automatically" to resumed, "schema_version" to 6))
+        message = if (resumed) "Registrazione ripresa automaticamente · segmento ${segment + 1}" else ""
+        summary = ""
+        onTripState(true, false)
+    }
 
     fun refresh() {
         scope.launch {
@@ -103,7 +145,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         }
     }
     LaunchedEffect(active) { if (active == null) refresh() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { active = null }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { closeSegment("app_background", disarm = false) }
     val permission = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         gps = it[ACCESS_FINE_LOCATION] == true
         AppSessionLog.log("gps_permission_result", mapOf("granted" to gps))
@@ -132,9 +174,13 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
     }
 
     LaunchedEffect(source, tick, active) {
+        if (active == null && armed && source.isNotEmpty() && tick != 0L) {
+            startSegment(resumed = true)
+            return@LaunchedEffect
+        }
         val file = active ?: return@LaunchedEffect
         if (source.isEmpty() || !file.name.endsWith("-$source.csv")) {
-            active = null
+            closeSegment(if (source.isEmpty()) "source_disconnected" else "source_changed", disarm = false)
             return@LaunchedEffect
         }
         if (tick < start) return@LaunchedEffect
@@ -143,9 +189,9 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         }
         val at = marker?.takeIf { it <= tick - start }
         val dieselNow = dieselFreshTick == tick && tick != 0L
-        val fields = listOf(System.currentTimeMillis(), tick - start, source, point?.latitude,
+        val fields = listOf(System.currentTimeMillis(), tick - start, source, activeSegment, point?.latitude,
             point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] } +
-            listOf(4, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] } +
+            listOf(6, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] } +
             LiveDiesel.channels.map { if (dieselNow) dieselFresh[it] else null } +
             listOf(if (dieselNow) if (dieselPollOk) 1 else 0 else null,
                 if (dieselNow) dieselFresh.size else null)
@@ -165,14 +211,15 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
                     "utc_ms" to System.currentTimeMillis(), "source" to source,
                     "note" to "preventive_generic_marker"))
             }
+            activeSamples++
             stats.add(tick, values[13], values[94])
             val avg = stats.consumption?.let { "%.1f".format(it) } ?: "—"
             val km = if (values[13] == null) "—" else "%.2f".format(stats.distance)
             val fuel = if (values[94] == null) "—" else "%.3f".format(stats.litres)
             summary = "$km km  ·  $fuel L  ·  $avg L/100 km"
         } catch (e: java.io.IOException) {
-            active = null
-            message = "Scrittura non riuscita. Viaggio interrotto."
+            closeSegment("write_error", disarm = false)
+            message = "Scrittura non riuscita. Segmento chiuso; ripresa armata."
             AppSessionLog.log("trip_write_error", mapOf("error" to (e.message ?: "io")))
         }
     }
@@ -206,34 +253,26 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
     if (!visible && !compactControl) return
 
     fun toggleRecording() {
-        if (active != null) {
-            AppSessionLog.log("trip_stopped", mapOf("file_name" to active?.name, "summary" to summary, "markers" to markers))
-            active?.let { AppSessionLog.attach("trip", it, "Viaggio ${it.name}") }
-            active = null
-            onTripState(false, true)
+        if (active != null || armed) {
+            closeSegment("manual_stop", disarm = true)
+            message = "Registrazione terminata. Ora puoi esportare l’unico ZIP."
         } else {
-            val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
-            selected = "$stamp-$source.csv"
-            start = SystemClock.elapsedRealtime()
-            active = File(folder, selected)
-            AppSessionLog.attach("trip", active!!, "Viaggio $selected")
-            AppSessionLog.log("trip_started", mapOf("source" to source, "file_name" to selected, "gps_enabled" to gps))
-            message = ""
-            summary = ""
-            onTripState(true, false)
+            setArmed(true)
+            startSegment(resumed = false)
         }
     }
 
     if (compactControl && !visible) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Button(enabled = source.isNotEmpty() && marker == null, onClick = { toggleRecording() },
+            Button(enabled = (source.isNotEmpty() || armed) && marker == null, onClick = { toggleRecording() },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(if (active != null) "■ Termina viaggio" else "● Registra viaggio")
+                Text(if (active != null || armed) "■ Termina viaggio" else "● Registra viaggio")
             }
             Text(when {
                 active != null && summary.isNotEmpty() -> "Registrazione attiva · $summary"
-                active != null -> "Registrazione attiva"
+                active != null -> "Registrazione attiva · segmento ${activeSegment + 1}"
+                armed -> "Registrazione armata: riprende automaticamente alla riconnessione"
                 else -> "Consigliato prima di partire"
             }, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2,
                 modifier = Modifier.weight(1f))
@@ -259,9 +298,10 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             Text("Salva coordinate GPS", Modifier.padding(12.dp))
         }
         if (source.isEmpty()) Text("Per registrare, apri Live e collegati oppure avvia il simulatore.")
-        Button(enabled = source.isNotEmpty() && marker == null, onClick = { toggleRecording() }) {
-            Text(if (active != null) "Termina viaggio" else "Registra viaggio")
+        Button(enabled = (source.isNotEmpty() || armed) && marker == null, onClick = { toggleRecording() }) {
+            Text(if (active != null || armed) "Termina viaggio" else "Registra viaggio")
         }
+        if (armed && active == null) Text("Registrazione armata: alla prossima connessione partirà automaticamente un nuovo segmento.", color = amber)
         if (summary.isNotEmpty()) Text("Stime ultima sessione · $summary")
         if (active != null) {
             Text("Registrazione in primo piano · $source")

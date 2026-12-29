@@ -158,6 +158,23 @@ internal data class FuelFilterEvent(
 
 internal class BaselineStore(private val dir: File) {
     private val fuelFile get() = File(dir, "filtro-gasolio.json")
+    private val selectedFile get() = File(dir, "selected-baseline.txt")
+    fun selectedId(): String = runCatching { selectedFile.readText().trim() }.getOrDefault("")
+    fun select(id: String) {
+        dir.mkdirs(); selectedFile.writeText(id, Charsets.UTF_8)
+    }
+    fun fileFor(snapshot: BaselineSnapshot): File =
+        File(dir, snapshot.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
+    /** Selected, else latest saved, else initial 1.4.1 reference. Origin is explicit. */
+    fun autoBaseline(): Triple<BaselineSnapshot, File, String> {
+        val all = list()
+        val selected = all.firstOrNull { it.id == selectedId() }
+        if (selected != null) return Triple(selected, fileFor(selected), "selected_auto")
+        val latest = all.firstOrNull()
+        if (latest != null) return Triple(latest, fileFor(latest), "latest_saved_auto")
+        val initial = BaselineSnapshot.initial141()
+        return Triple(initial, save(initial), "initial_reference_auto")
+    }
     fun save(snapshot: BaselineSnapshot): File {
         dir.mkdirs()
         val safe = snapshot.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -225,4 +242,8 @@ internal object GuideLogic {
         )
     }
     fun complete(procedure: GuideProcedure, s: GuideState) = steps(procedure, s).all { it.done }
+    fun missingBeforeExport(procedure: GuideProcedure, s: GuideState): List<String> =
+        steps(procedure, s).filter { it.action != "export" && !it.done }.map { it.label }
+    fun readyForFinalExport(procedure: GuideProcedure, s: GuideState): Boolean =
+        missingBeforeExport(procedure, s).isEmpty()
 }

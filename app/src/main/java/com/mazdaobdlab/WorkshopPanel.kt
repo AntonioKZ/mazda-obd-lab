@@ -207,12 +207,14 @@ internal fun WorkshopPanel(onScanCompleted: (Scan) -> Unit = {}) {
                     }
                 }
                 Text("EPB e multimedia CMU: noti da Car Scanner, indirizzo non accertato (known_not_addressed). Non vengono interrogati.", color = amber)
+                if (station.addressStatus == "candidate_unconfirmed_duplicate_hs")
+                    Text("Quadro MS 720→728: candidato non confermato, duplicato dell’indirizzo HS; escluso da MS/Tutte. NO DATA qui non significa modulo assente.", color = amber)
             }
             Text(when (mode) {
                 CheckKind.PCM -> "Solo motore 7E0→7E8: software/boot/ricambio, DTC e DPF Mazda. Sola lettura."
                 CheckKind.MAZDA -> "Solo DPF/odometro PCM. Verifica prima i km con il quadro."
                 CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS. EPB/CMU non indirizzati."
-                CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53."
+                CheckKind.MS -> "125 kbit/s · clima confermato. Quadro MS 720 candidato non confermato escluso. Solo con adattatore MS-CAN che conferma STP53."
                 CheckKind.SINGLE -> "Una centralina candidata alla volta: identificazione F188/F180/F187 e DTC 19 02 FF, RAW conservato."
                 CheckKind.ALL -> "Consigliata per baseline: PCM/DPF + HS, poi MS per ultima. Se MS non è supportata, i dati HS già letti restano. EPB/CMU non indirizzati."
             }, color = muted)
@@ -331,7 +333,13 @@ private fun EcuResults(scan: Scan, report: EcuReport?) {
             else if (codes.isEmpty()) Text("Nessun DTC restituito", color = aqua)
             else {
                 val incomplete = codes.count { it.finding == Finding.INCOMPLETE }
-                Text("${codes.size} voci  ·  $incomplete solo incomplete")
+                val activeLike = codes.count { it.activeLike }
+                val confirmed = codes.count { it.finding == Finding.CONFIRMED }
+                val pending = codes.count { it.finding == Finding.PENDING }
+                val history = codes.count { it.finding == Finding.HISTORY }
+                Text("${codes.size} voci · attivi/confermati/pendenti $activeLike (confermati $confirmed, pendenti $pending) · storici $history · solo test incompleti $incomplete")
+                if (station == Station.ENGINE && codes.any { it.code.startsWith("P1140:") })
+                    Text("⚠ P1140 PCM: acqua nel filtro/separatore gasolio. Non cancellare prima di registrarlo/scaricare campione.", color = amber, fontWeight = FontWeight.Bold)
                 val ordered = codes.sortedBy { it.finding.ordinal }
                 val visible = if (expand) ordered else ordered.filter { it.finding != Finding.INCOMPLETE }.take(4)
                 Text(visible.joinToString("\n") { "${it.code}  ·  ${it.message}" }, style = MaterialTheme.typography.bodySmall)

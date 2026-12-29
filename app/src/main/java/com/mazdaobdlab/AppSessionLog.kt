@@ -12,10 +12,12 @@ internal object AppSessionLog {
     @Volatile private var logger: SessionLogger? = null
     @Volatile private var memory: MemorySessionLog? = null
     @Volatile private var root: File? = null
+    @Volatile private var filesDir: File? = null
     @Volatile var startupError: String? = null
         private set
 
     fun start(context: Context): SessionLogger? {
+        filesDir = context.noBackupFilesDir
         logger?.let { runCatching { it.log("activity_recreated") }; return it }
         memory?.let { it.log("activity_recreated", mapOf("storage" to "memory")); return null }
         synchronized(this) {
@@ -72,18 +74,45 @@ internal object AppSessionLog {
         } else memory?.log(type, fields)
     }
 
-    fun attach(kind: String, file: File, label: String = file.name) {
+    fun attach(kind: String, file: File, label: String = file.name, origin: String = "") {
         val active = logger
         if (active == null) {
-            memory?.log("file_attach_memory_only", mapOf("kind" to kind, "file_name" to file.name, "label" to label))
+            memory?.log("file_attach_memory_only", mapOf("kind" to kind, "file_name" to file.name, "label" to label, "origin" to origin))
             return
         }
-        runCatching { active.attach(kind, file, label) }.onFailure { error ->
+        runCatching { active.attach(kind, file, label, origin) }.onFailure { error ->
             memory?.log("file_attach_error", mapOf(
                 "kind" to kind, "file_name" to file.name,
                 "error" to (error.message ?: error.javaClass.simpleName)
             ))
         }
+    }
+
+    /** Baseline bytes for export fallback, with explicit origin. */
+    fun baselineFallback(): Pair<Pair<String, ByteArray>, String>? = runCatching {
+        val dir = filesDir ?: return null
+        val (snapshot, file, origin) = BaselineStore(File(dir, "baselines")).autoBaseline()
+        (file.name to file.readBytes()) to origin
+    }.getOrNull()
+
+    /** Attach selected/latest/initial baseline once to the current session. */
+    fun prepareBaselineForCurrent(): String {
+        val active = logger
+        val fallback = baselineFallback() ?: return "absent"
+        if (active == null) {
+            memory?.log("baseline_auto_attached", mapOf(
+                "origin" to fallback.second, "file_name" to fallback.first.first, "storage" to "memory"))
+            return fallback.second
+        }
+        if (active.attachments().any { it.kind == "baseline" }) {
+            return active.attachments().last { it.kind == "baseline" }.origin.ifEmpty { "attached_in_session" }
+        }
+        val dir = filesDir ?: return "absent"
+        val (snapshot, file, origin) = BaselineStore(File(dir, "baselines")).autoBaseline()
+        active.attach("baseline", file, "Baseline ${snapshot.label}", origin)
+        active.log("baseline_auto_attached", mapOf(
+            "origin" to origin, "label" to snapshot.label, "baseline_id" to snapshot.id))
+        return origin
     }
 
     fun flush(sync: Boolean = false) { runCatching { logger?.flush(sync) } }

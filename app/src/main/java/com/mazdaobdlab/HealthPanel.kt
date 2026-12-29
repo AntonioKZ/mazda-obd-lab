@@ -59,13 +59,14 @@ internal fun HealthPanel(
     onGoTab: (Int) -> Unit,
     onExport: () -> Unit,
     onBaselineSaved: () -> Unit,
-    diagnosticSummary: String = ""
+    diagnosticSummary: String = "",
+    procedure: GuideProcedure = GuideProcedure.BASELINE,
+    procedureChosen: Boolean = false,
+    onProcedureChanged: (GuideProcedure) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { BaselineStore(File(context.noBackupFilesDir, "baselines")) }
-    var procedureName by rememberSaveable { mutableStateOf(GuideProcedure.BASELINE.name) }
-    val procedure = GuideProcedure.valueOf(procedureName)
     var baselines by remember { mutableStateOf(emptyList<BaselineSnapshot>()) }
     var selectedId by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf("Dopo tagliando/meccanico") }
@@ -84,7 +85,12 @@ internal fun HealthPanel(
         val loaded = withContext(Dispatchers.IO) { store.list() to store.fuelEvents() }
         baselines = loaded.first
         fuelEvents = loaded.second
-        if (baselines.none { it.id == selectedId }) selectedId = baselines.firstOrNull()?.id.orEmpty()
+        val persisted = store.selectedId()
+        selectedId = when {
+            baselines.any { it.id == persisted } -> persisted
+            baselines.any { it.id == selectedId } -> selectedId
+            else -> baselines.firstOrNull()?.id.orEmpty()
+        }
     }
     LaunchedEffect(Unit) { refresh() }
 
@@ -128,7 +134,9 @@ internal fun HealthPanel(
                         requireNotNull(found) { "baseline.json assente nello ZIP" }
                     } else bytes.toString(Charsets.UTF_8)
                     val snapshot = BaselineSnapshot.parse(text)
-                    store.save(snapshot)
+                    val file = store.save(snapshot)
+                    store.select(snapshot.id)
+                    AppSessionLog.attach("baseline", file, "Baseline ${snapshot.label}", "imported_selected")
                     snapshot
                 }.fold(
                     onSuccess = { "Baseline importata: ${it.label}" },
@@ -145,11 +153,16 @@ internal fun HealthPanel(
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GuideProcedure.entries.forEach { item ->
                 FilterChip(procedure == item, {
-                    procedureName = item.name
+                    onProcedureChanged(item)
                     AppSessionLog.log("guide_procedure_changed", mapOf("procedure" to item.name))
                 }, { Text(item.title) })
             }
         }
+        if (!procedureChosen) Text("Scegli esplicitamente A, B o C: l’export avviserà se mancano passaggi.", color = amber, fontWeight = FontWeight.Bold)
+        val missing = GuideLogic.missingBeforeExport(procedure, guideState)
+        Text(if (missing.isEmpty()) "Stato procedura: pronta per l’unico ZIP finale."
+            else "Stato procedura: mancano ${missing.size} passaggi prima dell’unico ZIP finale.",
+            color = if (missing.isEmpty()) aqua else amber, fontWeight = FontWeight.Bold)
         GuideLogic.steps(procedure, guideState).forEach { step ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (step.done) "✓" else "○", color = if (step.done) aqua else amber)
@@ -167,7 +180,7 @@ internal fun HealthPanel(
         if (GuideLogic.complete(procedure, guideState)) {
             Text("Procedura completa. Invia a Giacomina solo questo ZIP: $exportFileName", color = aqua, fontWeight = FontWeight.Bold)
         } else {
-            Text("Quando hai finito, premi ⇪ Esporta e invia solo: $exportFileName", color = ice)
+            Text("Non esportare ancora se puoi completare i passaggi mancanti. Alla fine invia solo: $exportFileName", color = ice)
         }
         if (guideState.exportedWithoutNewData) {
             Text("Già esportato senza nuovi dati rilevanti: un altro ZIP sarebbe quasi identico.", color = amber)
@@ -187,13 +200,14 @@ internal fun HealthPanel(
         OutlinedTextField(notes, { notes = it.take(1000) }, label = { Text("Note (lavori fatti, sintomi, carburante…)") }, modifier = Modifier.fillMaxWidth())
         Text("Dati pronti ora: ${currentMetrics.size} metriche · ${scans.size} letture ECU in sessione · sorgente ${source.ifBlank { "nessuna" }}", color = ice)
         if (diagnosticSummary.isNotBlank()) Text("Diagnostica sessione: $diagnosticSummary", color = ice, style = MaterialTheme.typography.bodySmall)
-        if (scans.any { scan -> scan.rows.any { it.reply.faults()?.any { f -> f.code.startsWith("P1140") } == true } })
+        if (scans.any { scan -> scan.rows.any { row -> row.step.station == Station.ENGINE &&
+            row.reply.faults()?.any { f -> f.code.startsWith("P1140:") } == true } })
             Text("⚠ P1140 rilevato: acqua nel filtro/separatore gasolio. Registra DTC, spia e ml scaricati; non cancellare prima.", color = amber, fontWeight = FontWeight.Bold)
         Button(onClick = {
             scope.launch {
                 val snapshot = snapshotFromCurrent(label, condition, notes, source, currentMetrics, scans)
-                val file = withContext(Dispatchers.IO) { store.save(snapshot) }
-                AppSessionLog.attach("baseline", file, "Baseline ${snapshot.label}")
+                val file = withContext(Dispatchers.IO) { store.save(snapshot).also { store.select(snapshot.id) } }
+                AppSessionLog.attach("baseline", file, "Baseline ${snapshot.label}", "saved_current_session")
                 AppSessionLog.log("baseline_saved", mapOf("label" to snapshot.label, "metrics" to snapshot.metrics.size,
                     "modules" to snapshot.modules.size, "source" to snapshot.source))
                 selectedId = snapshot.id
@@ -205,8 +219,8 @@ internal fun HealthPanel(
         OutlinedButton(onClick = {
             scope.launch {
                 val snapshot = BaselineSnapshot.initial141()
-                val file = withContext(Dispatchers.IO) { store.save(snapshot) }
-                AppSessionLog.attach("baseline", file, snapshot.label)
+                val file = withContext(Dispatchers.IO) { store.save(snapshot).also { store.select(snapshot.id) } }
+                AppSessionLog.attach("baseline", file, snapshot.label, "initial_reference_saved")
                 selectedId = snapshot.id
                 onBaselineSaved()
                 refresh()
@@ -223,7 +237,15 @@ internal fun HealthPanel(
         if (baselines.isEmpty()) Text("Nessuna baseline salvata.", color = amber)
         baselines.forEach { item ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selectedId == item.id, { selectedId = item.id }, { Text(item.label) })
+                FilterChip(selectedId == item.id, {
+                    selectedId = item.id
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) { store.select(item.id); store.fileFor(item) }
+                        AppSessionLog.attach("baseline", file, "Baseline ${item.label}", "selected_auto")
+                        AppSessionLog.log("baseline_selected", mapOf("label" to item.label, "baseline_id" to item.id))
+                        message = "Baseline selezionata e allegata automaticamente allo ZIP: ${item.label}"
+                    }
+                }, { Text(item.label) })
             }
             Text("${stamp(item.createdUtcMs)} · ${item.condition} · ${item.odometerKm?.let { "%.0f km".format(it) } ?: "km n/d"} · ${item.metrics.size} metriche · ${item.modules.size} moduli",
                 color = muted, style = MaterialTheme.typography.bodySmall)

@@ -3,11 +3,11 @@ package com.mazdaobdlab
 import java.util.Locale
 
 internal enum class Finding(val title: String) {
-    CYCLE("Test fallito nel ciclo del report"),
-    CONFIRMED("Confermati senza esito del ciclo"),
+    CYCLE("Fallito nel ciclo attuale"),
+    CONFIRMED("Confermati"),
     PENDING("Pendenti"),
-    HISTORY("Archiviati o storici"),
-    INCOMPLETE("Solo test incompleti"),
+    HISTORY("Storici/archiviati"),
+    INCOMPLETE("Solo test incompleti, non guasti attivi"),
     UNKNOWN("Stato da verificare")
 }
 

@@ -76,6 +76,11 @@ class MainActivity : ComponentActivity() {
         var detail by remember { mutableStateOf(emptyMap<Int, String>()) }
         var tab by rememberSaveable { mutableIntStateOf(6) }
         var focus by rememberSaveable { mutableStateOf(false) }
+        var coreOnly by rememberSaveable { mutableStateOf(false) }
+        var guideProcedureName by rememberSaveable { mutableStateOf(GuideProcedure.BASELINE.name) }
+        var guideProcedureChosen by rememberSaveable { mutableStateOf(false) }
+        var incompleteExportWarning by remember { mutableStateOf(false) }
+        var pendingExportTarget by rememberSaveable { mutableStateOf("current") }
         var period by remember { mutableLongStateOf(0L) }
         var sessionStamp by remember { mutableLongStateOf(0L) }
         var tick by remember { mutableLongStateOf(0L) }
@@ -94,6 +99,59 @@ class MainActivity : ComponentActivity() {
         var diagnosticSamples by remember { mutableStateOf(emptyList<TimedSample>()) }
         var diagnosticSummary by remember { mutableStateOf("") }
         var duplicateExportWarning by remember { mutableStateOf(false) }
+        val consumptionPrefs = remember { getSharedPreferences("sky-d-consumption", MODE_PRIVATE) }
+        fun encodeSummary(v: ConsumptionSummary) = listOf(v.distanceKm, v.elapsedMs, v.movingMs,
+            v.maxSpeedKmh, v.litresUsed, v.pairedDistanceKm, v.pairedLitres, v.stops, v.samples)
+            .joinToString(",")
+        fun decodeSummary(raw: String?): ConsumptionSummary? {
+            val parts = raw?.split(",")?.mapNotNull { it.toDoubleOrNull() } ?: return null
+            if (parts.size != 9) return null
+            return ConsumptionSummary(parts[0], parts[1].toLong(), parts[2].toLong(), parts[3],
+                parts[4], parts[5], parts[6], parts[7].toInt(), parts[8].toInt())
+        }
+        val sessionConsumption = remember { ConsumptionAccumulator() }
+        val tripConsumption = remember { ConsumptionAccumulator(
+            decodeSummary(consumptionPrefs.getString("trip", null)) ?: ConsumptionSummary()) }
+        val refuelConsumption = remember { ConsumptionAccumulator(
+            decodeSummary(consumptionPrefs.getString("refuel", null)) ?: ConsumptionSummary()) }
+        var previousTrip by remember { mutableStateOf(decodeSummary(consumptionPrefs.getString("previous_trip", null))) }
+        var consumptionVersion by remember { mutableIntStateOf(0) }
+        var fuelPrice by remember { mutableStateOf(
+            consumptionPrefs.getFloat("price", -1f).takeIf { it > 0 }?.toDouble()) }
+        var tankCapacity by remember { mutableDoubleStateOf(
+            consumptionPrefs.getFloat("capacity", 48f).toDouble()) }
+        var lastFuelLevel by remember { mutableStateOf<Double?>(null) }
+        var lastFlowLph by remember { mutableStateOf<Double?>(null) }
+        var lastFlowSource by remember { mutableStateOf("portata non disponibile") }
+        val gearEstimator = remember {
+            val centers = GearEstimator.DEFAULT_CENTERS.toMutableMap()
+            centers.keys.forEach { gear ->
+                consumptionPrefs.getFloat("gear_center_$gear", -1f).takeIf { it > 0 }
+                    ?.let { centers[gear] = it.toDouble() }
+            }
+            GearEstimator(centers)
+        }
+        fun persistConsumption() {
+            consumptionPrefs.edit()
+                .putString("trip", encodeSummary(tripConsumption.current()))
+                .putString("refuel", encodeSummary(refuelConsumption.current()))
+                .putString("previous_trip", previousTrip?.let { encodeSummary(it) })
+                .apply()
+            consumptionVersion++
+        }
+        fun logConsumption(reason: String) {
+            fun fields(v: ConsumptionSummary) = mapOf(
+                "distance_km" to v.distanceKm, "elapsed_ms" to v.elapsedMs,
+                "average_speed_kmh" to v.averageSpeedKmh, "max_speed_kmh" to v.maxSpeedKmh,
+                "litres_used_estimate" to v.litresUsed,
+                "average_l_100km_estimate" to v.averageConsumptionL100, "stops" to v.stops)
+            AppSessionLog.log("consumption_summary", mapOf(
+                "reason" to reason, "session" to fields(sessionConsumption.current()),
+                "trip" to fields(tripConsumption.current()),
+                "refuel" to fields(refuelConsumption.current()),
+                "fuel_level_percent" to lastFuelLevel, "price_per_litre" to fuelPrice,
+                "tank_capacity_litres" to tankCapacity))
+        }
         val scope = rememberCoroutineScope()
         var rawFile by remember { mutableStateOf<File?>(null) }
         var logs by remember { mutableStateOf(emptyList<File>()) }
@@ -124,24 +182,62 @@ class MainActivity : ComponentActivity() {
         var pendingSessionExport by rememberSaveable { mutableStateOf("current") }
         var sessionExportMessage by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { while (true) { sessionLogTick++; delay(1000L) } }
+        LaunchedEffect(tick, source) {
+            if (tick == 0L || source.isEmpty()) return@LaunchedEffect
+            val speed = timedValues[0x0D]?.value
+            val directFlow = timedValues[0x5E]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= 20_000 }?.value
+            val gpsFlow = signalTimed["019D_engine_fuel_gps"]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= 20_000 }?.value
+                ?: signalTimed["019D_vehicle_fuel_gps"]?.takeIf {
+                    (it.ageMs(tick) ?: Long.MAX_VALUE) <= 20_000 }?.value
+            val flow = directFlow ?: ConsumptionMath.litresPerHourFromGramsPerSecond(gpsFlow)
+            lastFlowLph = flow
+            lastFlowSource = when {
+                directFlow != null -> "015E L/h"
+                gpsFlow != null -> "019D g/s · densità 0,835 kg/L assunta"
+                else -> "portata non disponibile"
+            }
+            timedValues[0x2F]?.value?.let { lastFuelLevel = it }
+            sessionConsumption.add(tick, speed, flow)
+            tripConsumption.add(tick, speed, flow)
+            refuelConsumption.add(tick, speed, flow)
+            val actualGear = signalTimed["01A4_gear_actual"]?.takeIf {
+                (it.ageMs(tick) ?: Long.MAX_VALUE) <= 20_000 }?.value?.toInt()
+            if (actualGear != null) {
+                gearEstimator.learn(actualGear, timedValues[0x0C]?.value, speed)
+                consumptionPrefs.edit().apply {
+                    gearEstimator.centers().forEach { (gear, center) ->
+                        putFloat("gear_center_$gear", center.toFloat())
+                    }
+                }.apply()
+            }
+            persistConsumption()
+        }
         val allExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
             if (uri == null) {
                 AppSessionLog.log("export_all_cancelled", mapOf("target" to pendingSessionExport))
             } else scope.launch {
                 sessionExportMessage = withContext(Dispatchers.IO) { runCatching {
+                    val baseline = AppSessionLog.baselineFallback()
                     if (pendingSessionExport == "memory") {
                         val memory = requireNotNull(AppSessionLog.memoryFallback()) { "Log in memoria non disponibile" }
-                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { memory.exportZip(it) }
+                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use {
+                            memory.exportZip(it, baseline?.first, baseline?.second.orEmpty())
+                        }
+                        "ZIP esportato: ${SessionLogger.exportFileName(memory.startedUtcMs)} · invia a Giacomina solo questo ZIP"
                     } else {
                         val target = if (pendingSessionExport == "previous") AppSessionLog.openPrevious() else AppSessionLog.current()
                         requireNotNull(target) { "Sessione non disponibile" }
                         try {
-                            requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { target.exportZip(it) }
+                            requireNotNull(contentResolver.openOutputStream(uri, "wt")).use {
+                                target.exportZip(it, baseline?.first, baseline?.second.orEmpty())
+                            }
                         } finally {
                             if (pendingSessionExport == "previous") target.close()
                         }
+                        "ZIP esportato: ${SessionLogger.exportFileName(target.startedUtcMs)} · invia a Giacomina solo questo ZIP"
                     }
-                    "ZIP completo esportato"
                 }.getOrElse { error ->
                     AppSessionLog.log("ui_error", mapOf("action" to "export_all", "error" to (error.message ?: "export failed")))
                     "Errore esportazione ZIP"
@@ -216,15 +312,18 @@ class MainActivity : ComponentActivity() {
             val underlying: (String) -> String = elm?.let { it::query } ?: Simulator(extended = true)::query
             val stamp = System.currentTimeMillis()
             sessionStamp = stamp
+            sessionConsumption.reset()
+            consumptionVersion++
             val origin = if (elm == null) "SIM" else "OBD"
-            val fast = focus
+            val fast = focus || coreOnly
+            val profileName = when { coreOnly -> "diagnostic_core"; fast -> "diagnostic_fast"; else -> "full" }
             val log = File(noBackupFilesDir, "diagnostic-$stamp-$origin.jsonl")
             fun rawRow() = JSONObject().put("source", origin).put("version", BuildConfig.VERSION_NAME)
-                .put("session_utc_ms", stamp).put("profile", if (fast) "diagnostic_fast" else "full")
+                .put("session_utc_ms", stamp).put("profile", profileName)
                 .put("utc_ms", System.currentTimeMillis())
             rawFile = log
             AppSessionLog.attach("raw", log, "RAW connessione $origin")
-            AppSessionLog.log("live_start", mapOf("source" to origin, "profile" to if (fast) "diagnostic_fast" else "full", "raw_file" to log.name))
+            AppSessionLog.log("live_start", mapOf("source" to origin, "profile" to profileName, "raw_file" to log.name))
             val stats = mutableMapOf<Int, PidObservation>()
             var measured = BenchmarkSummary()
             benchmark = measured
@@ -270,7 +369,7 @@ class MainActivity : ComponentActivity() {
                         "pids" to ids.sorted().map { "%02X".format(it) }, "adapter_voltage" to voltage))
                     source = if (elm == null) "SIM" else "OBD"
                     status = "Scansione • ${ids.size} PID"
-                    val plan = ScanPlan(ids, fast)
+                    val plan = ScanPlan(ids, fast, coreOnly)
                     var cycle = 0
                     var nextDieselAt = 0L
                     while (isActive) {
@@ -329,6 +428,7 @@ class MainActivity : ComponentActivity() {
                                     timed[id] = TimedValue.merge(timed[id], decoded, raw, SystemClock.elapsedRealtime())
                                 }
                                 val sampleValues = contextValues.toMutableMap()
+                                val freshKeys = linkedSetOf<String>()
                                 if (id in Powertrain.groups) {
                                     val reading = Powertrain.read(id, raw)
                                     advanced.putAll(reading.values)
@@ -336,9 +436,13 @@ class MainActivity : ComponentActivity() {
                                     details[id] = reading.detail
                                     sampleValues.putAll(reading.values)
                                     contextValues.putAll(reading.values)
+                                    freshKeys += reading.values.keys
                                 }
-                                basic[id]?.let { sampleValues[Obd.command(id)] = it; contextValues[Obd.command(id)] = it }
-                                cycleSamples += TimedSample(Obd.command(id), responseElapsed, responseUtc, sampleValues)
+                                basic[id]?.let {
+                                    sampleValues[Obd.command(id)] = it; contextValues[Obd.command(id)] = it
+                                    freshKeys += Obd.command(id)
+                                }
+                                cycleSamples += TimedSample(Obd.command(id), responseElapsed, responseUtc, sampleValues, freshKeys)
                             }
                             var refreshedAdapterVoltage: Double? = null
                             var atrvAttempted = false
@@ -401,13 +505,13 @@ class MainActivity : ComponentActivity() {
                         val cycleSamples = batch[13] as List<TimedSample>
                         @Suppress("UNCHECKED_CAST")
                         val responseTimes = batch[14] as Map<String, Long>
-                        diagnosticSamples = (diagnosticSamples + cycleSamples).takeLast(6000)
+                        diagnosticSamples = (diagnosticSamples + cycleSamples).takeLast(12000)
                         val boostError = Diagnostics.sustainedError(diagnosticSamples, "0170_cmd_kpa", "0187_map_a_kpa", 20.0, minPedalPercent = 20.0)
                         val railError = Diagnostics.sustainedError(diagnosticSamples, "016D_cmd_kpa", "016D_act_kpa", 20000.0, minPedalPercent = 20.0)
                         val idleStats = Diagnostics.warmIdleStats(diagnosticSamples)
                         val dpfCurve = Diagnostics.dpfCurve(diagnosticSamples)
                         diagnosticSummary = buildString {
-                            append("Turbo/MAP interpolato: ${boostError.interpolatedSamples} campioni, scarto medio ${boostError.meanError?.fmt(1) ?: "n/d"} kPa, peggiore ${boostError.worstError?.fmt(1) ?: "n/d"} kPa, sotto −20 kPa per max ${boostError.longestBelowThresholdMs} ms consecutivi. ")
+                            append("Turbo/MAP: ${boostError.interpolatedSamples} richieste reali confrontate con MAP interpolata, scarto medio ${boostError.meanError?.fmt(1) ?: "n/d"} kPa, peggiore ${boostError.worstError?.fmt(1) ?: "n/d"} kPa, sotto −20 kPa per max ${boostError.longestBelowThresholdMs} ms consecutivi. ")
                             append("Rail interpolato: scarto medio ${railError.meanError?.div(100)?.fmt(1) ?: "n/d"} bar, peggiore ${railError.worstError?.div(100)?.fmt(1) ?: "n/d"} bar, sotto −200 bar per max ${railError.longestBelowThresholdMs} ms. ")
                             idleStats["0166_maf_gps"]?.let { append("Minimo caldo MAF mediana ${it.median?.fmt(2)} g/s (p10 ${it.p10?.fmt(2)}, p90 ${it.p90?.fmt(2)}, n=${it.count}). ") }
                             if (dpfCurve.isNotEmpty()) append("Curva Δp DPF/MAF: " + dpfCurve.joinToString("; ") {
@@ -438,9 +542,19 @@ class MainActivity : ComponentActivity() {
                             "signal_quality" to signalTimed.mapValues { it.value.effectiveQuality(now).name },
                             "signal_age_ms" to signalTimed.mapValues { it.value.ageMs(now) },
                             "unreliable_signals" to unreliableSignals.toList(),
-                            "profile" to if (fast) "diagnostic_fast" else "full",
+                            "profile" to profileName,
                             "response_elapsed_ms" to responseTimes,
-                            "diagnostic_summary" to diagnosticSummary
+                            "diagnostic_summary" to diagnosticSummary,
+                            "gear_actual_01a4" to signals["01A4_gear_actual"],
+                            "gear_estimate" to gearEstimator.estimate(values[0x0C], values[0x0D], values[0x49]).let {
+                                mapOf("gear" to it.gear, "label" to it.label,
+                                    "confidence_percent" to it.confidencePercent,
+                                    "rpm_per_kmh" to it.rpmPerKmh, "source" to it.source)
+                            },
+                            "consumption_session" to mapOf(
+                                "distance_km" to sessionConsumption.current().distanceKm,
+                                "litres_used_estimate" to sessionConsumption.current().litresUsed,
+                                "average_l_100km_estimate" to sessionConsumption.current().averageConsumptionL100)
                         ))
                         observations = stats.toMap()
                         benchmark = measured
@@ -449,7 +563,7 @@ class MainActivity : ComponentActivity() {
                         if (restoreIssue.isNotEmpty()) throw IllegalStateException(restoreIssue)
                         if (tick != 0L) period = now - tick
                         tick = now
-                        delay(if (elm == null) 1000L else plan.delayMs)
+                        delay(if (elm == null) plan.delayMs.coerceAtLeast(if (coreOnly) 50L else if (fast) 100L else 1000L) else plan.delayMs)
                     }
                 } catch (e: Exception) {
                     if (isActive) {
@@ -460,21 +574,66 @@ class MainActivity : ComponentActivity() {
             }
             session?.start()
         }
-        fun requestExport(force: Boolean = false) {
+        fun currentGuideState(): GuideState {
             val logger = AppSessionLog.current()
-            if (!force && logger != null && !logger.hasNewDataSinceExport()) {
+            return GuideState(
+                connected = source.isNotEmpty() || sessionScans.isNotEmpty(),
+                ecuDone = sessionScans.map { it.kind.name }.toSet(),
+                dtcDone = guideDtcDone,
+                liveStopped = source.isNotEmpty() && (values[0x0D] ?: -1.0) == 0.0,
+                tripRecorded = guideTripRecorded || guideTripActive,
+                baselineSaved = guideBaselineSaved,
+                exportedWithoutNewData = logger != null && !logger.hasNewDataSinceExport()
+            )
+        }
+        fun requestExport(force: Boolean = false, target: String = "current") {
+            pendingExportTarget = target
+            logConsumption("before_export")
+            if (target == "current" || target == "memory") AppSessionLog.prepareBaselineForCurrent()
+            val logger = AppSessionLog.current()
+            val memory = AppSessionLog.memoryFallback()
+            val duplicate = when (target) {
+                "previous" -> {
+                    val previous = AppSessionLog.openPrevious()
+                    val dup = previous != null && !previous.hasNewDataSinceExport()
+                    previous?.close(); dup
+                }
+                "memory" -> memory != null && !memory.hasNewDataSinceExport()
+                else -> logger != null && !logger.hasNewDataSinceExport()
+            }
+            if (!force && duplicate) {
                 duplicateExportWarning = true
-                AppSessionLog.log("export_duplicate_warning")
+                AppSessionLog.log("export_duplicate_warning", mapOf("target" to target))
                 return
             }
+            if (!force && target != "previous") {
+                val procedure = GuideProcedure.valueOf(guideProcedureName)
+                val missing = GuideLogic.missingBeforeExport(procedure, currentGuideState())
+                if (!guideProcedureChosen || missing.isNotEmpty()) {
+                    incompleteExportWarning = true
+                    AppSessionLog.log("export_incomplete_procedure_warning", mapOf(
+                        "target" to target, "procedure" to procedure.name,
+                        "procedure_chosen" to guideProcedureChosen, "missing" to missing))
+                    return
+                }
+            }
             when {
+                target == "previous" && AppSessionLog.previousDirectory() != null -> {
+                    pendingSessionExport = "previous"
+                    AppSessionLog.log("export_all_button", mapOf("target" to "previous", "forced" to force))
+                    allExporter.launch("SkyD-Sessione-precedente.zip")
+                }
+                target == "memory" && memory != null -> {
+                    pendingSessionExport = "memory"
+                    AppSessionLog.log("export_all_button", mapOf("target" to "memory", "forced" to force))
+                    allExporter.launch(SessionLogger.exportFileName(memory.startedUtcMs))
+                }
                 logger != null -> {
                     pendingSessionExport = "current"
                     AppSessionLog.log("export_all_button", mapOf("target" to "current", "forced" to force))
                     allExporter.launch(SessionLogger.exportFileName(logger.startedUtcMs))
                 }
-                AppSessionLog.memoryFallback() != null -> {
-                    val memory = AppSessionLog.memoryFallback()!!
+                memory != null -> {
                     pendingSessionExport = "memory"
                     AppSessionLog.log("export_all_button", mapOf("target" to "memory", "forced" to force))
                     allExporter.launch(SessionLogger.exportFileName(memory.startedUtcMs))
@@ -503,7 +662,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage, color = muted,
-                style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                style = MaterialTheme.typography.labelSmall, maxLines = 2)
+            run {
+                val procedure = GuideProcedure.valueOf(guideProcedureName)
+                val missing = GuideLogic.missingBeforeExport(procedure, currentGuideState())
+                Text(when {
+                    !guideProcedureChosen -> "Guida: scegli A/B/C in Guida · alla fine un solo ZIP"
+                    missing.isEmpty() -> "Procedura ${procedure.title}: pronta · esporta un solo ZIP finale"
+                    else -> "Procedura ${procedure.title}: mancano ${missing.size} passaggi · prossimo: ${missing.first()}"
+                }, color = if (guideProcedureChosen && missing.isEmpty()) aqua else amber,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 2)
+            }
             if (showLogDetails) {
                 if (sessionLogger != null) {
                     val summary = remember(sessionLogTick) { sessionLogger.summary() }
@@ -514,23 +683,17 @@ class MainActivity : ComponentActivity() {
                             color = muted, style = MaterialTheme.typography.bodySmall)
                         Text("Durata ${durationSec / 60}:${(durationSec % 60).toString().padStart(2, '0')} · ${summary.eventCount} eventi · ${summary.bytes / 1024} KB · ${AppSessionLog.sessionCount()} sessioni (${AppSessionLog.totalBytes() / 1024} KB)",
                             color = muted, style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = {
-                            pendingSessionExport = "current"
-                            AppSessionLog.log("export_all_button", mapOf("target" to "current", "from" to "details"))
-                            allExporter.launch(SessionLogger.exportFileName(sessionLogger.startedUtcMs))
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta tutto per Giacomina") }
+                        Button(onClick = { requestExport(target = "current") },
+                            modifier = Modifier.fillMaxWidth()) { Text("Esporta tutto per Giacomina") }
                         if (AppSessionLog.previousDirectory() != null) {
-                            OutlinedButton(onClick = {
-                                pendingSessionExport = "previous"
-                                AppSessionLog.log("export_all_button", mapOf("target" to "previous"))
-                                allExporter.launch("SkyD-Sessione-precedente.zip")
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Esporta ultima sessione precedente") }
+                            OutlinedButton(onClick = { requestExport(target = "previous") },
+                                modifier = Modifier.fillMaxWidth()) { Text("Esporta ultima sessione precedente") }
                         }
                         TextButton(onClick = {
                             val deleted = AppSessionLog.deleteOld()
                             sessionExportMessage = if (deleted > 0) "Eliminate $deleted sessioni vecchie" else "Nessuna sessione vecchia da eliminare"
                         }) { Text("Cancella log vecchi") }
-                        Text("ZIP con eventi, RAW, viaggio registrato o generato dagli snapshot ed ECU se presente. Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
+                        Text("ZIP con eventi, RAW, viaggio a segmenti + tratti snapshot mancanti, ECU e baseline automatica (selezionata/ultima/riferimento iniziale). Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
                             color = muted, style = MaterialTheme.typography.bodySmall)
                     }
                 } else {
@@ -541,11 +704,8 @@ class MainActivity : ComponentActivity() {
                         if (memoryLogger != null) {
                             Text("Fallback in memoria: ${memoryLogger.eventCount()} eventi · ${memoryLogger.durationMs() / 1000} s",
                                 color = muted, style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = {
-                                pendingSessionExport = "memory"
-                                AppSessionLog.log("export_all_button", mapOf("target" to "memory", "from" to "details"))
-                                allExporter.launch(SessionLogger.exportFileName(memoryLogger.startedUtcMs))
-                            }, modifier = Modifier.fillMaxWidth()) { Text("Esporta log in memoria") }
+                            Button(onClick = { requestExport(target = "memory") },
+                                modifier = Modifier.fillMaxWidth()) { Text("Esporta log in memoria") }
                         }
                     }
                 }
@@ -556,13 +716,13 @@ class MainActivity : ComponentActivity() {
                 else -> "CX-3   /   1.8 SKYACTIV-D   /   2018"
             }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             if (session != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text((if (focus) "Diagnostico rapido" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
+                Text((when { coreOnly -> "Core rapido"; focus -> "Diagnostico rapido"; else -> "Completo" }) + (if (period > 0) "  ·  $period ms/ciclo" else ""),
                     Modifier.weight(1f), color = muted, style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { AppSessionLog.log("disconnect_button"); stop("Disconnesso") }) { Text("Disconnetti") }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(6 to "Guida", 0 to "Live", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
+                listOf(6 to "Guida", 0 to "Live", 7 to "Sport", 8 to "Consumi", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
                     FilterChip(selected = tab == i, onClick = { AppSessionLog.log("tab_changed", mapOf("from" to tab, "to" to i, "name" to name)); tab = i }, label = { Text(name) })
                 }
             }
@@ -577,8 +737,9 @@ class MainActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        FilterChip(selected = !focus, onClick = { focus = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "full")) }, label = { Text("Completo") })
-                        FilterChip(selected = focus, onClick = { focus = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "diagnostic_fast")) }, label = { Text("Diagnostico rapido") })
+                        FilterChip(selected = !focus && !coreOnly, onClick = { focus = false; coreOnly = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "full")) }, label = { Text("Completo") })
+                        FilterChip(selected = focus && !coreOnly, onClick = { focus = true; coreOnly = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "diagnostic_fast")) }, label = { Text("Diagnostico rapido") })
+                        FilterChip(selected = coreOnly, onClick = { focus = true; coreOnly = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "diagnostic_core")) }, label = { Text("Core rapido") })
                         Button(onClick = {
                             AppSessionLog.log("bluetooth_button", mapOf("permission" to Elm.hasPermission(this@MainActivity)))
                             if (Elm.hasPermission(this@MainActivity)) refresh()
@@ -587,8 +748,11 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = { start(null) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text("Simulatore") }
                     }
-                    Text(if (focus) "Diagnostico rapido: 0170→0187→016D→010C→0149→010D→0105 ogni ciclo; altri PID a rotazione ridotta."
-                        else "Completo: tutti i canali decodificabili, uno extra a rotazione.",
+                    Text(when {
+                        coreOnly -> "Core rapido in marcia: solo 0170→0187→016D→010C→0149→010D, refrigerante ogni 10 cicli, niente PID rotanti; DPF Mazda ogni 20 s resta attivo."
+                        focus -> "Diagnostico rapido: 0170→0187→016D→010C→0149→010D→0105 ogni ciclo; altri PID a rotazione ridotta."
+                        else -> "Completo: tutti i canali decodificabili, uno extra a rotazione."
+                    },
                         color = muted, style = MaterialTheme.typography.labelSmall)
                     devices.forEach { (name, device) ->
                         TextButton(onClick = { start(device) }) { Text(name) }
@@ -636,22 +800,72 @@ class MainActivity : ComponentActivity() {
                     }
                     val logger = AppSessionLog.current()
                     HealthPanel(
-                        guideState = GuideState(
-                            connected = source.isNotEmpty() || sessionScans.isNotEmpty(),
-                            ecuDone = sessionScans.map { it.kind.name }.toSet(),
-                            dtcDone = guideDtcDone,
-                            liveStopped = source.isNotEmpty() && (values[0x0D] ?: -1.0) == 0.0,
-                            tripRecorded = guideTripRecorded || guideTripActive,
-                            baselineSaved = guideBaselineSaved,
-                            exportedWithoutNewData = logger != null && !logger.hasNewDataSinceExport()
-                        ),
+                        guideState = currentGuideState(),
                         currentMetrics = metrics,
                         scans = sessionScans,
                         source = source.ifBlank { sessionScans.lastOrNull()?.origin.orEmpty() },
                         exportFileName = logger?.let { SessionLogger.exportFileName(it.startedUtcMs) } ?: "SkyD-Sessione.zip",
                         onGoTab = { tab = it },
                         onExport = { requestExport() },
-                        onBaselineSaved = { guideBaselineSaved = true }, diagnosticSummary = diagnosticSummary
+                        onBaselineSaved = { guideBaselineSaved = true }, diagnosticSummary = diagnosticSummary,
+                        procedure = GuideProcedure.valueOf(guideProcedureName),
+                        procedureChosen = guideProcedureChosen,
+                        onProcedureChanged = { guideProcedureName = it.name; guideProcedureChosen = true }
+                    )
+                }
+                if (tab == 7) {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val actualTimed = signalTimed["01A4_gear_actual"]
+                    val actualFresh = actualTimed?.value != null &&
+                        (actualTimed.ageMs(nowMs) ?: Long.MAX_VALUE) <= 20_000 &&
+                        actualTimed.effectiveQuality(nowMs) != ValueQuality.INVALID
+                    SportPanel(timedValues, signalTimed, dieselTimed, adapterVoltage,
+                        gearEstimator.estimate(timedValues[0x0C]?.value, timedValues[0x0D]?.value,
+                            timedValues[0x49]?.value),
+                        actualTimed?.value?.toInt(), actualFresh)
+                    if (source.isEmpty()) Text("Collegati in Live o avvia il simulatore per alimentare il quadro Sport.", color = amber)
+                }
+                if (tab == 8) {
+                    val baselineStore = remember { BaselineStore(File(noBackupFilesDir, "baselines")) }
+                    val baseline = remember(consumptionVersion) {
+                        val all = baselineStore.list()
+                        all.firstOrNull { it.id == baselineStore.selectedId() } ?: all.firstOrNull()
+                            ?: BaselineSnapshot.initial141()
+                    }
+                    ConsumptionPanel(
+                        session = sessionConsumption.current(),
+                        trip = tripConsumption.current(),
+                        refuel = refuelConsumption.current(),
+                        previousTrip = previousTrip,
+                        baselineAverageL100 = baseline.metrics["trip_fuel_l_100km_estimate"],
+                        baselineLabel = baseline.label,
+                        instantL100 = ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value),
+                        flowLph = lastFlowLph, flowSource = lastFlowSource,
+                        fuelLevelPercent = lastFuelLevel,
+                        pricePerLitre = fuelPrice, tankCapacityLitres = tankCapacity,
+                        dpfDistanceKm = dieselTimed[Diesel.DISTANCE]?.value,
+                        dpfRegenCount = dieselTimed[Diesel.COUNT]?.value,
+                        onPriceChanged = { value ->
+                            fuelPrice = value
+                            consumptionPrefs.edit().putFloat("price", value?.toFloat() ?: -1f).apply()
+                            AppSessionLog.log("fuel_price_changed", mapOf("price_per_litre" to value))
+                        },
+                        onCapacityChanged = { value ->
+                            tankCapacity = value
+                            consumptionPrefs.edit().putFloat("capacity", value.toFloat()).apply()
+                            AppSessionLog.log("tank_capacity_changed", mapOf("capacity_litres" to value))
+                        },
+                        onResetSession = {
+                            logConsumption("before_session_reset"); sessionConsumption.reset(); consumptionVersion++
+                        },
+                        onResetTrip = {
+                            logConsumption("before_trip_reset")
+                            previousTrip = tripConsumption.current()
+                            tripConsumption.reset(); persistConsumption()
+                        },
+                        onResetRefuel = {
+                            logConsumption("before_refuel_reset"); refuelConsumption.reset(); persistConsumption()
+                        }
                     )
                 }
                 Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk,
@@ -730,13 +944,42 @@ class MainActivity : ComponentActivity() {
                     if (dtc.isNotEmpty()) Text(dtc)
                 }
                 if (tab == 4 && supported.isNotEmpty()) Text("PID 01 • " + supported.sorted().joinToString(" ") { "%02X".format(it) })
+                if (incompleteExportWarning) {
+                    val procedure = GuideProcedure.valueOf(guideProcedureName)
+                    val missing = GuideLogic.missingBeforeExport(procedure, currentGuideState())
+                    AlertDialog(
+                        onDismissRequest = { incompleteExportWarning = false },
+                        title = { Text("Procedura non completa") },
+                        text = { Text(buildString {
+                            if (!guideProcedureChosen) appendLine("Non hai scelto esplicitamente la procedura A, B o C.")
+                            if (missing.isNotEmpty()) {
+                                appendLine("Mancano prima dell’unico ZIP finale:")
+                                missing.forEach { appendLine("• $it") }
+                            }
+                            appendLine()
+                            append("La baseline selezionata/ultima salvata (o il riferimento iniziale) sarà comunque allegata automaticamente. Se esporti ora, invia solo questo ZIP e dichiara che la procedura è incompleta.")
+                        }) },
+                        confirmButton = {
+                            Button(onClick = { incompleteExportWarning = false; tab = 6 }) { Text("Continua procedura") }
+                        },
+                        dismissButton = {
+                            Row {
+                                TextButton(onClick = { incompleteExportWarning = false }) { Text("Annulla") }
+                                TextButton(onClick = {
+                                    incompleteExportWarning = false
+                                    requestExport(force = true, target = pendingExportTarget)
+                                }) { Text("Esporta comunque") }
+                            }
+                        }
+                    )
+                }
                 if (duplicateExportWarning) {
                     AlertDialog(
                         onDismissRequest = { duplicateExportWarning = false },
                         title = { Text("ZIP già esportato") },
                         text = { Text("Non risultano nuovi dati rilevanti dall'ultimo export. Un altro ZIP sarebbe quasi identico. Vuoi esportarlo comunque?") },
                         confirmButton = {
-                            Button(onClick = { duplicateExportWarning = false; requestExport(force = true) }) { Text("Esporta comunque") }
+                            Button(onClick = { duplicateExportWarning = false; requestExport(force = true, target = pendingExportTarget) }) { Text("Esporta comunque") }
                         },
                         dismissButton = {
                             TextButton(onClick = { duplicateExportWarning = false }) { Text("Annulla") }

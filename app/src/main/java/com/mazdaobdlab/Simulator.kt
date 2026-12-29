@@ -79,7 +79,7 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
                 "0192" to "41 92 0F 01",
                 "019D" to "41 9D 00 32 00 32",
                 "01A1" to caf("41A10100B4000000000000"),
-                "01A4" to "41 A4 03 02 0E 74"
+                "01A4" to "41 A4 03 20 07 9B"
             )
             grouped[command]?.let { return it }
             when (command) {

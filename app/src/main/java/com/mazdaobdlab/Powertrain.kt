@@ -76,6 +76,7 @@ internal object Powertrain {
         Signal(0xA1, "01A1_nox_corr_b2s1_ppm", "NOx corretto B2S1", "ppm"),
         Signal(0xA1, "01A1_nox_corr_b2s2_ppm", "NOx corretto B2S2", "ppm"),
         Signal(0xA4, "01A4_state_raw", "Stato trasmissione raw", ""),
+        Signal(0xA4, "01A4_gear_actual", "Marcia letta 01A4", ""),
         Signal(0xA4, "01A4_gear_ratio", "Rapporto trasmissione", "")
     )
     val groups = signals.groupBy { it.pid }
@@ -204,7 +205,13 @@ internal object Powertrain {
                 put("019D_vehicle_fuel_gps", word(2) / 50.0)
             }
             0xA4 -> {
-                if (flag(0)) put("01A4_state_raw", b[1].toDouble())
+                if (flag(0)) {
+                    put("01A4_state_raw", b[1].toDouble())
+                    // CX-3 real logs: high nibble is gear 0..6, low nibble 0 when engaged;
+                    // ratios 3.700/1.947/1.300/0.916/0.717/0.580 match gears 1..6.
+                    val gear = b[1] shr 4
+                    if ((b[1] and 0x0F) == 0 && gear in 0..6) put("01A4_gear_actual", gear.toDouble())
+                }
                 if (flag(1) && word(2) != 0xFFFF) put("01A4_gear_ratio", word(2) / 1000.0)
             }
         }
@@ -221,7 +228,7 @@ internal object Powertrain {
  * Tiered polling: fast every cycle, medium/slow rotating subsets, unknown PIDs
  * one at a time. Only bitmap-advertised PIDs are ever requested.
  */
-internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
+internal class ScanPlan(supported: Set<Int>, val focus: Boolean, val coreOnly: Boolean = false) {
     // Diagnostic profile: adjacent request/actual pairs first, then rpm/pedal/speed/coolant.
     private val diagnosticIds = listOf(0x70, 0x87, 0x6D, 0x0C, 0x49, 0x0D, 0x05)
     private val fastIds = if (focus) diagnosticIds else listOf(0x0C, 0x0D, 0x49, 0x4A, 0x61, 0x62, 0x70, 0x71,
@@ -241,6 +248,11 @@ internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
         return (0 until minOf(count, ids.size)).map { ids[(start + it) % ids.size] }
     }
     fun cycle(index: Int): List<Int> {
+        if (focus && coreOnly) {
+            // Core-only while moving: no rotating extras. Coolant is slow, so
+            // refresh it every tenth cycle; DPF Mazda remains on its 20 s batch.
+            return each.filter { it != 0x05 || index % 10 == 0 }
+        }
         val result = each.toMutableList()
         if (focus) {
             // Keep complete logging/dashboard coverage, but only two reduced-rate
@@ -254,5 +266,5 @@ internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
         }
         return result.distinct()
     }
-    val delayMs = if (focus) 100L else 350L
+    val delayMs = if (coreOnly) 0L else if (focus) 50L else 350L
 }

@@ -106,7 +106,7 @@ class PowertrainTest {
         assertTrue(requests.all { Obd.allowed(Obd.command(it)) })
         assertEquals(listOf(0x0C), ScanPlan(setOf(0x0C), true).cycle(3))
         assertEquals(columns.size, columns.toSet().size)
-        assertEquals("010B", columns[8])
+        assertEquals(9, columns.indexOf("010B"))
         assertTrue("01A6" in columns)
         assertTrue("0169_b_cmd_pct" in columns)
         assertTrue("018B_regen_trigger_pct" in columns)

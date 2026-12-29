@@ -11,6 +11,7 @@ internal fun Scan.json(): JSONObject {
         val o = JSONObject().put("station", n.name).put("bus", n.bus).put("tx", n.tx).put("rx", n.rx)
             .put("request", row.step.request).put("latency_ms", row.ms).put("raw", row.raw)
             .put("issue", row.reply.problem)
+            .put("pending_responses_nrc78", row.reply.pendingResponses)
         if (row.step.request in setOf(Inspection.SOFTWARE, Inspection.BOOT, Inspection.PART)) {
             o.put("software", row.reply.software() ?: JSONObject.NULL)
             row.reply.bytes?.let { o.put("payload", JSONArray(it)) }
@@ -19,7 +20,10 @@ internal fun Scan.json(): JSONObject {
             val codes = row.reply.faults()
             o.put("codes", if (codes == null) JSONObject.NULL else JSONArray().also { list ->
                 codes.forEach { f ->
-                    list.put(JSONObject().put("code", f.code).put("flags", f.flags).put("state", f.message))
+                    list.put(JSONObject().put("code", f.code).put("flags", f.flags)
+                        .put("flags_hex", "%02X".format(java.util.Locale.ROOT, f.flags))
+                        .put("finding", f.finding.name).put("active_like", f.activeLike)
+                        .put("state", f.message))
                 }
             })
         }
@@ -34,7 +38,7 @@ internal fun Scan.json(): JSONObject {
     val inventory = JSONArray()
     Station.entries.forEach { st -> inventory.put(JSONObject().put("station", st.name)
         .put("label", st.nameIt).put("bus", st.bus).put("tx", st.tx).put("rx", st.rx)
-        .put("address_status", "candidate_fixed")) }
+        .put("address_status", st.addressStatus)) }
     inventory.put(JSONObject().put("label", "Freno di stazionamento elettrico EPB")
         .put("address_status", "known_not_addressed"))
     inventory.put(JSONObject().put("label", "Multimedia CMU")
@@ -151,7 +155,9 @@ internal class ScanDemo(private val nextStop: Boolean = false) {
             })
             Inspection.BOOT, Inspection.PART -> pack("62" + cmd.drop(2) + ("SIM-" + cmd.drop(4) + "-" + rx).toByteArray().joinToString("") { "%02X".format(Locale.ROOT, it) })
             Inspection.DTC -> when (rx) {
-                "7E8" -> pack("5902FF0101002023450040")
+                // Real CX-3 PCM/SRS send NRC 78 before the positive multi-frame reply.
+                "7E8" -> "$rx 03 7F 19 78\r" + pack("5902FF0101002023450040")
+                "73F" -> "$rx 03 7F 19 78\r" + pack("5902CA01010049")
                 "768" -> pack("5902FF5234000B")
                 else -> pack("5902FF")
             }

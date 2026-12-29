@@ -3,7 +3,8 @@ package com.mazdaobdlab
 import java.util.Locale
 
 /** Fixed workshop routes. Addresses are candidates until a matching physical response arrives. */
-internal enum class Station(val bus: String, val tx: String, val nameIt: String) {
+internal enum class Station(val bus: String, val tx: String, val nameIt: String,
+                            val addressStatus: String = "candidate_fixed") {
     ENGINE("HS", "7E0", "Motore"),
     IC("HS", "720", "Quadro strumenti"),
     ABS("HS", "760", "ABS / DSC"),
@@ -11,7 +12,7 @@ internal enum class Station(val bus: String, val tx: String, val nameIt: String)
     EPS("HS", "730", "Servosterzo"),
     ACCESS("HS", "731", "Accesso / SSU"),
     SRS("HS", "737", "Airbag / SRS"),
-    MS_IC("MS", "720", "Quadro strumenti"),
+    MS_IC("MS", "720", "Quadro strumenti (candidato MS non confermato)", "candidate_unconfirmed_duplicate_hs"),
     CLIMATE("MS", "733", "Climatizzatore");
 
     val rx = (tx.toInt(16) + 8).toString(16).uppercase(Locale.ROOT)
@@ -34,7 +35,7 @@ internal data class ScanRow(val step: ReadStep, val raw: String, val ms: Long) {
 internal data class Scan(val kind: CheckKind, val origin: String, val time: Long, val rows: List<ScanRow>,
                          val note: String = "", val dashKm: Int? = null, val station: Station? = null)
 
-internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
+internal data class IsoReply(val bytes: List<Int>?, val problem: String = "", val pendingResponses: Int = 0) {
     companion object {
         private fun error(message: String) = IsoReply(null, message)
 
@@ -45,10 +46,21 @@ internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
                 .map { it.trim().replace(" ", "").replace("\t", "").removePrefix("SEARCHING...") }
                 .filter { it.isNotEmpty() }.toList()
             if (lines.isEmpty() || lines == listOf("NODATA")) return error("Nessuna risposta")
+            val reqBytes = request.chunked(2).map { it.toInt(16) }
+            fun pendingFrame(line: String): Boolean {
+                if (!line.startsWith(rx)) return false
+                val body = line.drop(3)
+                if (body.length != 8 || !body.all { it in "0123456789ABCDEF" }) return false
+                val data = body.chunked(2).map { it.toInt(16) }
+                return data == listOf(0x03, 0x7F, reqBytes[0], 0x78)
+            }
+            val pendingCount = lines.count { pendingFrame(it) }
+            val finalLines = lines.filterNot { pendingFrame(it) }
+            if (finalLines.isEmpty()) return error("Risposta in attesa NRC 78, nessuna risposta finale")
             var count = -1
             var seq = 1
             val joined = mutableListOf<Int>()
-            for ((i, line) in lines.withIndex()) {
+            for ((i, line) in finalLines.withIndex()) {
                 if (line.contains("ERROR") || line == "STOPPED" || line == "?") return error("Errore adattatore")
                 if (!line.startsWith(rx)) return error("Indirizzo inatteso")
                 val body = line.drop(3)
@@ -58,7 +70,7 @@ internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
                 when (data[0] shr 4) {
                     0 -> {
                         count = data[0] and 15
-                        if (lines.size != 1 || count !in 1..7 || data.size <= count)
+                        if (finalLines.size != 1 || count !in 1..7 || data.size <= count)
                             return error("Lunghezza non valida")
                         joined.addAll(data.drop(1).take(count))
                     }
@@ -84,7 +96,7 @@ internal data class IsoReply(val bytes: List<Int>?, val problem: String = "") {
                 return error("Risposta negativa · NRC %02X".format(Locale.ROOT, joined[2]))
             val prefix = listOf(req[0] + 0x40) + if (req[0] == 0x19) listOf(2) else req.drop(1)
             if (joined.take(prefix.size) != prefix) return error("Servizio o identificativo inatteso")
-            return IsoReply(joined.drop(prefix.size))
+            return IsoReply(joined.drop(prefix.size), pendingResponses = pendingCount)
         }
     }
 }
@@ -95,20 +107,29 @@ internal data class Fault(val code: String, val flags: Int) {
         flags and 8 != 0 -> Finding.CONFIRMED
         flags and 4 != 0 -> Finding.PENDING
         flags and 32 != 0 -> Finding.HISTORY
-        flags and 128 != 0 -> Finding.UNKNOWN
         flags and 80 != 0 -> Finding.INCOMPLETE
         else -> Finding.UNKNOWN
     }
+    val activeLike: Boolean get() = finding in setOf(Finding.CYCLE, Finding.CONFIRMED, Finding.PENDING)
     val message: String get() = buildList {
+        when (finding) {
+            Finding.CYCLE -> add("fallito nel ciclo attuale")
+            Finding.CONFIRMED -> add("confermato")
+            Finding.PENDING -> add("pendente")
+            Finding.HISTORY -> add("storico/archiviato")
+            Finding.INCOMPLETE -> add("solo test incompleto, non guasto attivo")
+            Finding.UNKNOWN -> add("stato da verificare")
+        }
+        if (flags and 8 != 0 && finding != Finding.CONFIRMED) add("confermato")
+        if (flags and 4 != 0 && finding != Finding.PENDING) add("pendente")
         if (flags and 1 != 0) add("ultimo test fallito")
-        if (flags and 2 != 0) add("fallito nel ciclo")
-        if (flags and 4 != 0) add("pendente")
-        if (flags and 8 != 0) add("confermato")
-        if (flags and 16 != 0) add("incompleto da azzeramento")
-        if (flags and 32 != 0) add("fallito da azzeramento")
-        if (flags and 64 != 0) add("incompleto nel ciclo")
+        if (flags and 2 != 0) add("fallito in questo ciclo")
+        if (flags and 16 != 0) add("test incompleto da azzeramento")
+        if (flags and 32 != 0 && finding != Finding.HISTORY) add("fallito da azzeramento")
+        if (flags and 64 != 0 && finding != Finding.INCOMPLETE) add("test incompleto nel ciclo")
         if (flags and 128 != 0) add("spia richiesta")
-    }.joinToString(" · ").ifEmpty { "stato ignoto" }
+        add("flag %02X".format(Locale.ROOT, flags))
+    }.joinToString(" · ")
 }
 
 internal fun IsoReply.software(): String? {
@@ -142,7 +163,9 @@ internal object Inspection {
         CheckKind.PCM -> listOf(ReadStep(Station.ENGINE, SOFTWARE), ReadStep(Station.ENGINE, BOOT), ReadStep(Station.ENGINE, PART), ReadStep(Station.ENGINE, DTC)) +
             Diesel.entries.map { ReadStep(Station.ENGINE, it.request) }
         CheckKind.MAZDA -> Diesel.entries.map { ReadStep(Station.ENGINE, it.request) }
-        CheckKind.HS, CheckKind.MS -> Station.entries.filter { it.bus == kind.name }.flatMap {
+        CheckKind.HS, CheckKind.MS -> Station.entries.filter {
+            it.bus == kind.name && it.addressStatus == "candidate_fixed"
+        }.flatMap {
             listOf(ReadStep(it, SOFTWARE), ReadStep(it, BOOT), ReadStep(it, PART), ReadStep(it, DTC))
         }
         CheckKind.SINGLE -> {
