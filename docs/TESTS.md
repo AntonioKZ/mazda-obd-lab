@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.3.1 · correzione avvio e log fail-safe
+Diagnosi APK manuali 1.2.0/1.3.0: 7 file, `resources.arsc` 40 byte, zero classi `R`, manifest non fuso, native `libandroidx.graphics.path.so` assente; la 1.1.0 funzionante ne aveva 139 con risorse complete. Test aggiunti: fallback memoria ZIP/redazione/assenze dichiarate/eventi scartati e failure file-log rilevabile senza crash. Esiti locali: 68 test JVM e 5 test Python superati. APK 1.3.1 completo verificato con aapt2 (1.3.1/5, minSdk 26, targetSdk 35, nessun INTERNET), apksigner v2/v3, zipalign e dexdump (MainActivity/AppSessionLog/MemorySessionLog/BuildConfig e classi `R` presenti). CI e prova fisica HONOR da confermare.
+
 ## Sky-D Cockpit 1.3.0 · log sessione
 Test aggiunti in `SessionLogTest`: ZIP completo con manifest, riepilogo, eventi, RAW, viaggio JSON/CSV ed ECU; SHA-256 verificati; GPS/VIN/MAC assenti; export senza viaggio/ECU con assenze dichiarate; riapertura sessione precedente dopo crash simulato; marker di troncamento; retention con protezione attiva/precedente; redazione senza perdere RAW OBD. Esiti locali: 66 test JVM e 5 test Python superati; ZIP di sessione completa ispezionato nei test. Gradle locale non usato per il daemon incompatibile: compilazione manuale kotlinc 2.0.21 + plugin Compose, d8/aapt2/apksigner. Prova fisica su CX-3/V-Linker resta distinta e necessaria.
 

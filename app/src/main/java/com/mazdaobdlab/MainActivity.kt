@@ -30,7 +30,7 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppSessionLog.start(this)
+        runCatching { AppSessionLog.start(this) }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF67E6CE), background = Color(0xFF0B151D)
@@ -38,9 +38,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); AppSessionLog.log("app_foreground") }
-    override fun onStop() { AppSessionLog.log("app_background"); AppSessionLog.flush(sync = true); super.onStop() }
-    override fun onDestroy() { AppSessionLog.log("activity_destroyed", mapOf("finishing" to isFinishing)); AppSessionLog.flush(sync = true); super.onDestroy() }
+    override fun onStart() { super.onStart(); runCatching { AppSessionLog.log("app_foreground") } }
+    override fun onStop() { runCatching { AppSessionLog.log("app_background"); AppSessionLog.flush(sync = true) }; super.onStop() }
+    override fun onDestroy() { runCatching { AppSessionLog.log("activity_destroyed", mapOf("finishing" to isFinishing)); AppSessionLog.flush(sync = true) }; super.onDestroy() }
 
     @SuppressLint("MissingPermission")
     @Composable
@@ -109,12 +109,17 @@ class MainActivity : ComponentActivity() {
                 AppSessionLog.log("export_all_cancelled", mapOf("target" to pendingSessionExport))
             } else scope.launch {
                 sessionExportMessage = withContext(Dispatchers.IO) { runCatching {
-                    val target = if (pendingSessionExport == "previous") AppSessionLog.openPrevious() else AppSessionLog.current()
-                    requireNotNull(target) { "Sessione non disponibile" }
-                    try {
-                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { target.exportZip(it) }
-                    } finally {
-                        if (pendingSessionExport == "previous") target.close()
+                    if (pendingSessionExport == "memory") {
+                        val memory = requireNotNull(AppSessionLog.memoryFallback()) { "Log in memoria non disponibile" }
+                        requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { memory.exportZip(it) }
+                    } else {
+                        val target = if (pendingSessionExport == "previous") AppSessionLog.openPrevious() else AppSessionLog.current()
+                        requireNotNull(target) { "Sessione non disponibile" }
+                        try {
+                            requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { target.exportZip(it) }
+                        } finally {
+                            if (pendingSessionExport == "previous") target.close()
+                        }
                     }
                     "ZIP completo esportato"
                 }.getOrElse { error ->
@@ -386,6 +391,23 @@ class MainActivity : ComponentActivity() {
                     }) { Text("Cancella log vecchi") }
                     Text("ZIP con eventi, RAW, viaggio ed ECU della sessione. Niente GPS/VIN/MAC completo; il RAW contiene dati del veicolo.",
                         color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage)
+                }
+            } else {
+                val memory = AppSessionLog.memoryFallback()
+                LabCard {
+                    Text("Log su file non disponibile", style = MaterialTheme.typography.titleMedium)
+                    Text("L'app resta utilizzabile. Errore: ${AppSessionLog.startupError ?: "sconosciuto"}",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (memory != null) {
+                        Text("Fallback in memoria: ${memory.eventCount()} eventi · ${memory.durationMs() / 1000} s",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = {
+                            pendingSessionExport = "memory"
+                            AppSessionLog.log("export_all_button", mapOf("target" to "memory"))
+                            allExporter.launch(SessionLogger.exportFileName(memory.startedUtcMs))
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Esporta log in memoria") }
+                    }
                     if (sessionExportMessage.isNotEmpty()) Text(sessionExportMessage)
                 }
             }

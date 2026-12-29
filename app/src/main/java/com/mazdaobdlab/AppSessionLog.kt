@@ -7,65 +7,115 @@ import com.antonio.skydcockpit.BuildConfig
 import org.json.JSONObject
 import java.io.File
 
-/** Singleton di processo: rotazione Activity non crea una nuova sessione. */
+/** Singleton di processo. Il log è ausiliario: nessun suo errore deve chiudere l'app. */
 internal object AppSessionLog {
     @Volatile private var logger: SessionLogger? = null
+    @Volatile private var memory: MemorySessionLog? = null
     @Volatile private var root: File? = null
+    @Volatile var startupError: String? = null
+        private set
 
-    fun start(context: Context): SessionLogger {
-        logger?.let {
-            it.log("activity_recreated")
-            return it
-        }
+    fun start(context: Context): SessionLogger? {
+        logger?.let { runCatching { it.log("activity_recreated") }; return it }
+        memory?.let { it.log("activity_recreated", mapOf("storage" to "memory")); return null }
         synchronized(this) {
             logger?.let { return it }
-            val dir = File(context.noBackupFilesDir, "session-logs")
-            root = dir
-            val android = JSONObject()
-                .put("manufacturer", Build.MANUFACTURER.orEmpty())
-                .put("model", Build.MODEL.orEmpty())
-                .put("sdk", Build.VERSION.SDK_INT)
-                .put("release", Build.VERSION.RELEASE.orEmpty())
-            val created = SessionLogger.create(
-                dir, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                BuildConfig.BUILD_NUMBER, BuildConfig.COMMIT, android,
-                elapsedClock = SystemClock::elapsedRealtime
-            )
-            logger = created
-            val deleted = SessionLogger.retention(dir, created.id)
-            if (deleted.isNotEmpty()) created.log("retention_applied", mapOf("deleted_sessions" to deleted.size))
-            return created
+            memory?.let { return null }
+            return runCatching {
+                val dir = File(context.noBackupFilesDir, "session-logs")
+                root = dir
+                val android = JSONObject()
+                    .put("manufacturer", Build.MANUFACTURER.orEmpty())
+                    .put("model", Build.MODEL.orEmpty())
+                    .put("sdk", Build.VERSION.SDK_INT)
+                    .put("release", Build.VERSION.RELEASE.orEmpty())
+                val created = SessionLogger.create(
+                    dir, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+                    BuildConfig.BUILD_NUMBER, BuildConfig.COMMIT, android,
+                    elapsedClock = SystemClock::elapsedRealtime
+                )
+                logger = created
+                runCatching {
+                    val deleted = SessionLogger.retention(dir, created.id)
+                    if (deleted.isNotEmpty()) created.log("retention_applied", mapOf("deleted_sessions" to deleted.size))
+                }
+                created
+            }.getOrElse { error ->
+                val message = error.message ?: error.javaClass.simpleName
+                startupError = message
+                val fallback = MemorySessionLog(
+                    System.currentTimeMillis(), SystemClock.elapsedRealtime(), message,
+                    BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+                    BuildConfig.BUILD_NUMBER, BuildConfig.COMMIT,
+                    elapsedClock = SystemClock::elapsedRealtime
+                )
+                memory = fallback
+                fallback.log("app_open_memory_fallback", mapOf(
+                    "error" to message,
+                    "app_version" to BuildConfig.VERSION_NAME,
+                    "app_version_code" to BuildConfig.VERSION_CODE,
+                    "automatic_vehicle_connection" to false
+                ))
+                null
+            }
         }
     }
 
     fun current(): SessionLogger? = logger
-    fun log(type: String, fields: Map<String, Any?> = emptyMap()) { logger?.log(type, fields) }
-    fun attach(kind: String, file: File, label: String = file.name) { logger?.attach(kind, file, label) }
-    fun flush(sync: Boolean = false) { logger?.flush(sync) }
+    fun memoryFallback(): MemorySessionLog? = memory
 
-    fun previousDirectory(): File? {
-        val dir = root ?: return null
-        val active = logger?.id
-        return SessionLogger.sessionDirectories(dir).firstOrNull { it.name != active }
+    fun log(type: String, fields: Map<String, Any?> = emptyMap()) {
+        val active = logger
+        if (active != null) {
+            val ok = runCatching { active.log(type, fields) }.getOrDefault(false)
+            if (!ok) memory?.log(type, fields)
+        } else memory?.log(type, fields)
     }
 
-    fun openPrevious(): SessionLogger? {
+    fun attach(kind: String, file: File, label: String = file.name) {
+        val active = logger
+        if (active == null) {
+            memory?.log("file_attach_memory_only", mapOf("kind" to kind, "file_name" to file.name, "label" to label))
+            return
+        }
+        runCatching { active.attach(kind, file, label) }.onFailure { error ->
+            memory?.log("file_attach_error", mapOf(
+                "kind" to kind, "file_name" to file.name,
+                "error" to (error.message ?: error.javaClass.simpleName)
+            ))
+        }
+    }
+
+    fun flush(sync: Boolean = false) { runCatching { logger?.flush(sync) } }
+
+    fun previousDirectory(): File? = runCatching {
+        val dir = root ?: return null
+        val active = logger?.id
+        SessionLogger.sessionDirectories(dir).firstOrNull { it.name != active }
+    }.getOrNull()
+
+    fun openPrevious(): SessionLogger? = runCatching {
         val dir = root ?: return null
         val previous = previousDirectory() ?: return null
-        return SessionLogger.openExisting(
+        SessionLogger.openExisting(
             dir, previous, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
             BuildConfig.BUILD_NUMBER, BuildConfig.COMMIT,
             elapsedClock = SystemClock::elapsedRealtime
         )
-    }
+    }.getOrNull()
 
-    fun deleteOld(): Int {
+    fun deleteOld(): Int = runCatching {
         val dir = root ?: return 0
         val deleted = SessionLogger.deleteOld(dir, logger?.id)
         log("old_session_logs_deleted", mapOf("deleted_sessions" to deleted))
-        return deleted
-    }
+        deleted
+    }.getOrDefault(0)
 
-    fun totalBytes(): Long = root?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-    fun sessionCount(): Int = root?.let { SessionLogger.sessionDirectories(it).size } ?: 0
+    fun totalBytes(): Long = runCatching {
+        root?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+    }.getOrDefault(0L)
+
+    fun sessionCount(): Int = runCatching {
+        root?.let { SessionLogger.sessionDirectories(it).size } ?: 0
+    }.getOrDefault(0)
 }

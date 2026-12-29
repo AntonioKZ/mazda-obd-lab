@@ -1,5 +1,10 @@
 # Sky-D Cockpit
 
+## 1.3.1 (5)
+- Correzione avvio dopo segnalazione HONOR “si apre e si chiude immediatamente”: gli APK 1.2.0/1.3.0 assemblati manualmente contenevano solo 7 file, `resources.arsc` vuoto (40 byte), nessuna classe `R` AndroidX, manifest non fuso senza componenti AndroidX Startup/ProfileInstaller e senza `libandroidx.graphics.path.so`. La 1.3.1 è impacchettata completa (139 file: risorse reali, classi `R`, manifest fuso, Java resources e librerie native per arm64-v8a/armeabi-v7a/x86/x86_64), verificata con aapt2/apksigner/dexdump/zipalign; nessun permesso INTERNET.
+- Startup fail-safe: se directory/scrittura del log di sessione fallisce, l’app resta aperta, mostra “Log su file non disponibile” con errore e usa un fallback in memoria esportabile (`manifest.json`, `riepilogo.txt`, `eventi.jsonl`, assenze RAW/viaggio/ECU dichiarate, redazione GPS/VIN/MAC). Errori di writer/flush/chiusura non devono chiudere l’app.
+- Test: 68 JVM + 5 Python superati localmente. CI e prova fisica HONOR restano da confermare; non riusare gli APK 1.2.0/1.3.0 manuali.
+
 ## 1.3.0 (4)
 - Log automatico di sessione dall’apertura app, senza connessione automatica a Bluetooth/auto: eventi JSONL strutturati con schema, sequenza, timestamp wall/elapsed, versione/build, Android non identificativo, lifecycle, schede/azioni, permessi, setup ELM, ogni comando/risposta RAW/errore/latenza, PID supportati, snapshot decodificati con qualità/età, DPF Mazda, DTC e righe ECU.
 - Scrittura su coda dedicata con flush per evento e barriera/sync su background/export; sessione precedente esportabile dopo chiusura/crash. RAW, viaggio ed ECU prodotti nella sessione sono collegati; assenze dichiarate nel manifest.

@@ -1,8 +1,8 @@
-# Sky-D Cockpit · 1.3.0
+# Sky-D Cockpit · 1.3.1
 
 Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.
 
-Novità 1.3.0: all’apertura parte automaticamente un log di sessione persistente, senza collegarsi all’auto. Registra azioni, lifecycle, comandi/risposte RAW, valori decodificati, DTC, viaggio ed ECU collegati alla sessione. Il pulsante grande **Esporta tutto per Giacomina** crea un unico ZIP `SkyD-Sessione-YYYYMMDD-HHmm.zip` con `manifest.json`, `riepilogo.txt`, `eventi.jsonl`, RAW, viaggio JSON/CSV senza GPS ed ECU se presenti, con SHA-256 nel manifest. Restano gli export singoli. Conserva al massimo 10 sessioni/100 MB, proteggendo sessione attiva e precedente; limite 25 MB per sessione con marker di troncamento.
+Novità 1.3.1: correzione avvio (gli APK manuali 1.2.0/1.3.0 erano incompleti: risorse/`R`/native mancanti) e log fail-safe con fallback in memoria ed errore visibile se la scrittura su file fallisce. Novità 1.3.0: all’apertura parte automaticamente un log di sessione persistente, senza collegarsi all’auto. Registra azioni, lifecycle, comandi/risposte RAW, valori decodificati, DTC, viaggio ed ECU collegati alla sessione. Il pulsante grande **Esporta tutto per Giacomina** crea un unico ZIP `SkyD-Sessione-YYYYMMDD-HHmm.zip` con `manifest.json`, `riepilogo.txt`, `eventi.jsonl`, RAW, viaggio JSON/CSV senza GPS ed ECU se presenti, con SHA-256 nel manifest. Restano gli export singoli. Conserva al massimo 10 sessioni/100 MB, proteggendo sessione attiva e precedente; limite 25 MB per sessione con marker di troncamento.
 
 **Uso per Antonio:** apri l’app, fai la prova, premi **Esporta tutto per Giacomina**, salva lo ZIP e invialo in chat. Non servono altri file separati. Se l’app si è chiusa, alla riapertura puoi esportare anche l’ultima sessione precedente.
 

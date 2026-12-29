@@ -15,7 +15,7 @@ class SessionLogTest {
     private fun logger(root: File, max: Long = 1_000_000): SessionLogger {
         var wall = 1_767_000_000_000L
         var elapsed = 10_000L
-        return SessionLogger.create(root, "1.3.0", 4, "70", "abc1234",
+        return SessionLogger.create(root, "1.3.1", 5, "70", "abc1234",
             JSONObject().put("model", "Telefono prova").put("sdk", 35), max,
             wallClock = { wall += 1000; wall }, elapsedClock = { elapsed += 100; elapsed })
     }
@@ -93,7 +93,7 @@ class SessionLogTest {
         val raw = File(base, "diagnostic-2-SIM.jsonl").apply { writeText("{}\n") }
         first.attach("raw", raw); first.log("simulator_start_requested"); first.flush(sync = true)
         // Niente close(): simula processo terminato dopo flush.
-        val reopened = SessionLogger.openExisting(root, first.directory, "1.3.0", 4, "70", "abc1234")!!
+        val reopened = SessionLogger.openExisting(root, first.directory, "1.3.1", 5, "70", "abc1234")!!
         assertEquals(first.id, reopened.id)
         assertTrue(reopened.summary().eventCount >= 3)
         val out = ByteArrayOutputStream(); reopened.exportZip(out)
@@ -133,5 +133,34 @@ class SessionLogTest {
         assertFalse(event.getString("note").contains("AA:BB"))
         assertFalse(event.getString("note").contains("/storage"))
         assertFalse(event.getString("note").contains("password=abc"))
+    }
+
+    @Test fun memoryFallbackExportsRedactedEventsAndDeclaresMissingAttachments() {
+        var wall = 1_767_000_000_000L
+        var elapsed = 1_000L
+        val memory = MemorySessionLog(wall, elapsed, "directory /storage/emulated/0 non scrivibile",
+            "1.3.1", 5, "locale", "abc1234", maxEvents = 3,
+            wallClock = { wall += 1000; wall }, elapsedClock = { elapsed += 100; elapsed })
+        repeat(5) { memory.log("ui_action", mapOf("index" to it, "vin" to "VF1RFB00G57250363")) }
+        val out = ByteArrayOutputStream(); memory.exportZip(out)
+        val entries = unzip(out.toByteArray())
+        assertTrue(entries.keys.containsAll(listOf("manifest.json", "riepilogo.txt", "eventi.jsonl")))
+        val manifest = JSONObject(entries.getValue("manifest.json").toString(Charsets.UTF_8))
+        assertEquals("memory", manifest.getString("storage"))
+        assertFalse(manifest.getJSONObject("presence").getBoolean("raw"))
+        assertTrue(manifest.getJSONObject("counts").getLong("dropped") > 0)
+        val all = entries.values.joinToString("\n") { it.toString(Charsets.UTF_8) }
+        assertFalse(all.contains("VF1RFB00G57250363"))
+        assertFalse(all.contains("/storage/emulated"))
+    }
+
+    @Test fun fileLoggerFailureIsDetectableWithoutCrashingFallback() {
+        val notDirectory = folder.newFile("session-logs-is-a-file")
+        assertThrows(Exception::class.java) {
+            SessionLogger.create(File(notDirectory, "child"), "1.3.1", 5, "locale", "abc1234")
+        }
+        val memory = MemorySessionLog(1L, 1L, "simulated", "1.3.1", 5, "locale", "abc1234")
+        assertTrue(memory.log("app_open_memory_fallback"))
+        assertEquals(1L, memory.eventCount())
     }
 }

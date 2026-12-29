@@ -94,6 +94,77 @@ internal data class SessionSummary(
     val truncated: Boolean
 )
 
+
+/** Fallback RAM: usato solo se il log su file non può partire. Non deve mai bloccare l'app. */
+internal class MemorySessionLog(
+    val startedUtcMs: Long,
+    private val startedElapsedMs: Long,
+    val startupError: String,
+    private val appVersion: String,
+    private val appVersionCode: Int,
+    private val build: String,
+    private val commit: String,
+    private val maxEvents: Int = 5_000,
+    private val wallClock: () -> Long = System::currentTimeMillis,
+    private val elapsedClock: () -> Long = { System.nanoTime() / 1_000_000 }
+) {
+    private val events = ArrayDeque<String>()
+    private var sequence = 0L
+    private var dropped = 0L
+
+    @Synchronized
+    fun log(type: String, fields: Map<String, Any?> = emptyMap()): Boolean = runCatching {
+        val nowElapsed = elapsedClock()
+        val event = JSONObject()
+            .put("schema", 1).put("session_id", "memory-fallback").put("type", type)
+            .put("sequence", ++sequence).put("utc_ms", wallClock()).put("elapsed_ms", nowElapsed)
+            .put("session_elapsed_ms", (nowElapsed - startedElapsedMs).coerceAtLeast(0))
+            .put("storage", "memory")
+        fields.forEach { (key, value) -> event.put(key, LogRedaction.value(key, value)) }
+        if (events.size >= maxEvents) { events.removeFirst(); dropped++ }
+        events.addLast(event.toString())
+        true
+    }.getOrDefault(false)
+
+    @Synchronized fun eventCount(): Long = sequence
+    @Synchronized fun droppedCount(): Long = dropped
+    fun durationMs(): Long = (elapsedClock() - startedElapsedMs).coerceAtLeast(0)
+
+    @Synchronized
+    fun exportZip(outputStream: OutputStream) {
+        log("export_all_requested", mapOf("format" to "zip", "storage" to "memory"))
+        val eventBytes = (events.joinToString("\n") + if (events.isEmpty()) "" else "\n")
+            .toByteArray(Charsets.UTF_8)
+        val exportedAt = wallClock()
+        val manifest = JSONObject()
+            .put("schema", 1).put("format", "sky-d-session-zip")
+            .put("session_id", "memory-fallback").put("started_utc_ms", startedUtcMs)
+            .put("exported_utc_ms", exportedAt).put("storage", "memory")
+            .put("startup_error", LogRedaction.text(startupError))
+            .put("app", JSONObject().put("name", "Sky-D Cockpit").put("version", appVersion)
+                .put("version_code", appVersionCode).put("build", build).put("commit", commit))
+            .put("counts", JSONObject().put("events", sequence).put("dropped", dropped))
+            .put("presence", JSONObject().put("raw", false).put("trip", false).put("ecu", false))
+            .put("privacy", JSONObject().put("gps_included", false).put("vin_included", false)
+                .put("bluetooth_mac_included", false))
+            .put("files", JSONArray().put(JSONObject().put("path", "eventi.jsonl")
+                .put("bytes", eventBytes.size).put("sha256", SessionLogger.sha256(eventBytes))))
+        val summary = "Sky-D Cockpit · log in memoria\n" +
+            "Il log su file non è partito: ${LogRedaction.text(startupError)}\n" +
+            "Eventi: $sequence; scartati per limite RAM: $dropped\n" +
+            "RAW/viaggio/ECU non sono inclusi in questo fallback.\n"
+        ZipOutputStream(outputStream.buffered()).use { zip ->
+            fun add(name: String, bytes: ByteArray) {
+                val entry = ZipEntry(name); entry.time = exportedAt
+                zip.putNextEntry(entry); zip.write(bytes); zip.closeEntry()
+            }
+            add("manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
+            add("riepilogo.txt", summary.toByteArray(Charsets.UTF_8))
+            add("eventi.jsonl", eventBytes)
+        }
+    }
+}
+
 /**
  * Log di sessione append-only. Una coda dedicata serializza gli eventi: polling e UI
  * non scrivono mai direttamente su disco. Ogni evento viene flush-ato; export e
@@ -214,7 +285,7 @@ internal class SessionLogger private constructor(
             .put("utc_ms", nowWall).put("elapsed_ms", nowElapsed)
             .put("session_elapsed_ms", (nowElapsed - startedElapsedMs).coerceAtLeast(0))
         fields.forEach { (key, value) -> event.put(key, LogRedaction.value(key, value)) }
-        writer.execute {
+        runCatching { writer.execute {
             val line = event.put("sequence", sequence.incrementAndGet()).toString() + "\n"
             val bytes = line.toByteArray(Charsets.UTF_8).size.toLong()
             if (!truncated && eventsFile.length() + bytes > maxSessionBytes && type != "log_truncated") {
@@ -232,7 +303,7 @@ internal class SessionLogger private constructor(
                 return@execute
             }
             writeLine(line, type, fields["error"] != null)
-        }
+        } }.getOrElse { return false }
         return true
     }
 
@@ -249,14 +320,16 @@ internal class SessionLogger private constructor(
     fun flush(sync: Boolean = false) {
         if (closed) return
         val latch = CountDownLatch(1)
-        writer.execute {
-            runCatching {
-                output?.flush()
-                if (sync) stream?.fd?.sync()
+        runCatching {
+            writer.execute {
+                runCatching {
+                    output?.flush()
+                    if (sync) stream?.fd?.sync()
+                }
+                latch.countDown()
             }
-            latch.countDown()
+            latch.await(10, TimeUnit.SECONDS)
         }
-        latch.await(10, TimeUnit.SECONDS)
     }
 
     @Synchronized
@@ -389,11 +462,12 @@ internal class SessionLogger private constructor(
 
     fun close() {
         if (closed) return
-        flush(sync = true)
+        runCatching { flush(sync = true) }
         closed = true
-        writer.shutdown()
-        writer.awaitTermination(5, TimeUnit.SECONDS)
+        runCatching { writer.shutdown() }
+        runCatching { writer.awaitTermination(5, TimeUnit.SECONDS) }
         runCatching { output?.close() }
+        runCatching { stream?.close() }
     }
 
     companion object {

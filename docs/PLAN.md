@@ -1,3 +1,6 @@
+## Sky-D Cockpit 1.3.1 · correzione avvio
+Causa individuata negli APK manuali 1.2.0/1.3.0 incompleti (risorse/`R`/manifest fuso/native mancanti), non nel solo log. La 1.3.1 impacchetta l’APK completo e rende lo startup fail-safe: errore log visibile e fallback in memoria esportabile, app utilizzabile. Accettazione: apertura su HONOR, poi Live/ECU a veicolo fermo ed export unico ZIP.
+
 ## Sky-D Cockpit 1.3.0 · log completo ed export unico
 Obiettivo approvato da Antonio: log automatico dall’apertura app, senza connessione automatica, e pulsante unico “Esporta tutto per Giacomina”. Sessione persistente append-only con coda writer, eventi JSONL sequenziati, RAW/valori/DTC/ECU/viaggio collegati, ZIP con manifest/riepilogo/checksum, privacy senza GPS/VIN/MAC completo, retention 10 sessioni/100 MB e limite 25 MB/sessione. Export singoli mantenuti. Accettazione software: test ZIP/redazione/retention/riapertura/troncamento e simulazione completa; accettazione fisica: prova a veicolo fermo, export ZIP e analisi del contenuto reale.
 
