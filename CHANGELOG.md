@@ -3,6 +3,7 @@
 - Nuova scheda **Grafici** fullscreen senza scroll principale: serie temporali con asse X tempo, preset Potenza/Motore/Temperature-DPF, pannelli separati normalizzati, finestre 30 s/2 min/10 min/sessione, pausa/live, legende con ultimo/min/media/max, marker evento e rigenerazione, downsampling min/max e interruzioni per dati mancanti senza interpolazione falsa; verticale/orizzontale.
 - Icona launcher dedicata Sky-D Cockpit: adaptive icon tachimetro con zone verde/giallo/rosso, lancetta e badge marcia, foreground/background e PNG legacy mdpi–xxxhdpi; manifest icon/roundIcon.
 - Sport/Consumi fullscreen preservati, potenza visibile in entrambe.
+- Test locali: 104 JVM + 5 Python superati (scenari potenza noti, fallback aria/dinamica, smoothing/picchi, finestre/statistiche/gap/downsampling grafici, layout, risorse icona/manifest). APK locale commit f411c75: audit aapt2 1.5.5/14 icona adaptive, nessun INTERNET, resources.arsc e .so STORED, zipalign ok, apksigner v2/v3 stessa firma 1.5.4, DEX 13.586 classi uniche senza duplicati e classi critiche/R librerie presenti. CI non confermata dal connettore; prova HONOR resta il verdetto. PNG legacy inclusi nell’APK locale; nel repo GitHub sono presenti foreground/background adaptive vettoriali (snapshot connettore solo UTF-8).
 
 ## 1.5.4 (13)
 - Sport ridisegnata in stile motorsport mantenendo fullscreen immersivo senza scroll/tagli: gauge Canvas con arco spesso a zone colorate, tacche minori/maggiori, numeri di scala, lancetta luminosa con coda, mozzo, valore digitale grande, glow sobrio e fondo carbonio scuro.
