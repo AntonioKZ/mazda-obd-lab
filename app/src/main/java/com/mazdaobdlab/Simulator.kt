@@ -37,7 +37,7 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
                 Diesel.PRESSURE.request -> "01" + hex(80 + 2 * loadNow, 4) + "00000000"
                 Diesel.COUNT.request -> "0140"
                 Diesel.DISTANCE.request -> "00018000"
-                Diesel.FLAG.request -> "00"
+                Diesel.FLAG.request -> "00000000"
                 Diesel.ODO.request -> hex(100000 + km, 6)
                 else -> return "NO DATA"
             }
@@ -57,23 +57,57 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
             val measured = hex(32 * (103 + load - 2 * cos(omega * seconds)), 4)
             val position = hex(load * 2, 2)
             val egr = hex(100 - load, 2)
+            val grouped = mapOf(
+                "0166" to "41 66 01 " + hex(32 * load, 4) + " 00 00",
+                "0167" to "41 67 01 7F 00",
+                "0168" to caf("416807363649000000"),
+                "0169" to caf("41693F000080" + egr.replace(" ", "") + egr.replace(" ", "") + "80"),
+                "016B" to "41 6B 01 50 00 00 00",
+                "016C" to "41 6C 03 $position $position 00 00",
+                "016D" to caf("416D03" + rail.replace(" ", "") + rail.replace(" ", "") + "000000000000"),
+                "0170" to caf("417005" + requested.replace(" ", "") + "00000000000000"),
+                "0171" to caf("417103" + position.replace(" ", "") + position.replace(" ", "") + "000000"),
+                "0173" to "41 73 01 27 10 00 00",
+                "0177" to "41 77 01 38 00 00 00",
+                "0178" to caf("41780F0BB80A2802130211"),
+                "017A" to caf("417A01006400000000"),
+                "017F" to caf("417F03000F42400003A98000000000"),
+                "0183" to caf("41830100C8000000000000"),
+                "0187" to "41 87 01 " + measured + " 00 00",
+                "018B" to "41 8B 5D 00 0D 00 00 01 42",
+                "018C" to caf("418C3300203B7C00000000201CFFFF00000000"),
+                "0192" to "41 92 0F 01",
+                "019D" to "41 9D 00 32 00 32",
+                "01A1" to caf("41A10100B4000000000000"),
+                "01A4" to "41 A4 03 02 0E 74"
+            )
+            grouped[command]?.let { return it }
             when (command) {
-                "0100" -> return "41 00 18 38 00 01"
+                "0100" -> return "41 00 18 3A 80 01"
                 "010B" -> return "41 0B " + hex(100 + load, 2)
-                "0120" -> return "41 20 20 02 00 01"
-                "0140" -> return "41 40 40 80 00 05"
-                "0160" -> return "41 60 E4 89 81 51"
-                "0123" -> return "41 23 $rail"
+                "010F" -> return "41 0F 36"
+                "0111" -> return "41 11 $position"
+                "0120" -> return "41 20 20 02 20 11"
+                "0133" -> return "41 33 65"
+                "013C" -> return "41 3C 0B B8"
+                "0140" -> return "41 40 6C D0 00 1D"
                 "0142" -> return "41 42 36 B0"
-                "0149" -> return "41 49 $position"
+                "0143" -> return "41 43 00 5D"
+                "0145" -> return "41 45 $position"
+                "0146" -> return "41 46 34"
+                "0149", "014A" -> return "41 " + command.takeLast(2) + " " + position
+                "014C" -> return "41 4C $position"
+                "015C" -> return "41 5C 6E"
+                "015D" -> return "41 5D 67 E4"
+                "0160" -> return "41 60 E7 B9 A3 53"
                 "0161", "0162" -> return "41 " + command.takeLast(2) + " " + hex(125 + load, 2)
                 "0163" -> return "41 63 01 27"
-                "0166" -> return "41 66 01 " + hex(32 * load, 4) + " 00 00"
-                "0169" -> return "41 69 03 $egr $egr 00 00 00 00"
-                "016D" -> return "41 6D 03 $rail $rail 00 00 00 00 00 00"
-                "0170" -> return "00C\r0: 41 70 03 $requested ${measured.take(2)}\r1: ${measured.takeLast(2)} 00 00 00 00 00"
-                "0171" -> return "41 71 03 $position $position 00 00 00"
-                "0178" -> return "41 78 03 0B B8 0A 28 00 00 00 00"
+                "0180" -> return "41 80 22 34 40 0D"
+                "018E" -> return "41 8E 89"
+                "019E" -> return "41 9E 00 6B"
+                "01A0" -> return "41 A0 D4 00 00 00"
+                "01A2" -> return "41 A2 01 00"
+                "0123" -> return "41 23 $rail"
             }
         }
         return when (command) {
@@ -100,6 +134,22 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
             "0A" -> "4A 00"
             else -> if (command.startsWith("AT")) "OK" else "NO DATA"
         }
+    }
+
+    /** ELM CAF1 segmented format with padded final chunk, as observed on the V-Linker. */
+    private fun caf(data: String): String {
+        val clean = data.replace(" ", "")
+        val count = clean.length / 2
+        if (count <= 7) return clean.chunked(2).joinToString(" ")
+        val chunks = mutableListOf(clean.take(12))
+        var rest = clean.drop(12)
+        while (rest.isNotEmpty()) {
+            chunks += rest.take(14).padEnd(14, '0')
+            rest = rest.drop(14)
+        }
+        return "%03X\r".format(Locale.ROOT, count) + chunks.mapIndexed { i, part ->
+            "$i: " + part.chunked(2).joinToString(" ")
+        }.joinToString("\r")
     }
 
     private fun hex(value: Double, width: Int) =

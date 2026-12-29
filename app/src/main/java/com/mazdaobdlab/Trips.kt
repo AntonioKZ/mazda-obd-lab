@@ -141,7 +141,7 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         val dieselNow = dieselFreshTick == tick && tick != 0L
         val fields = listOf(System.currentTimeMillis(), tick - start, source, point?.latitude,
             point?.longitude, point?.accuracy) + Obd.metrics.keys.sorted().map { values[it] } +
-            listOf(3, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] } +
+            listOf(4, sessionStamp, if (focus) 1 else 0, at) + Powertrain.signals.map { extra[it.key] } +
             LiveDiesel.channels.map { if (dieselNow) dieselFresh[it] else null } +
             listOf(if (dieselNow) if (dieselPollOk) 1 else 0 else null,
                 if (dieselNow) dieselFresh.size else null)

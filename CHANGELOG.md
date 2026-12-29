@@ -1,5 +1,15 @@
 # Sky-D Cockpit
 
+## 1.2.0 (3)
+- Corretto il parser ELM multi-frame CAF osservato fisicamente il 2026-12-29 (`009` su riga separata o inline, chunk `0:`/`1:` con padding finale): validati conteggio byte, sequenza e prefisso `41`+PID; risposte incomplete, sequenza errata o prefisso errato restano mancanti. EGR `0169` A/B comando/riscontro/errore, boost `0170` solo canali dichiarati dalla maschera, VGT `0171`, EGT1–4 `0178`, Δp DPF standard `017A` e MAF `0166` ora decodificati secondo maschere SAE J1979.
+- `220380` accetta il payload fisico di 4 byte (oltre al formato storico a 1 byte): espone solo i bit 0/1 come indicatore numerico, senza attribuire semantica forzata/automatica non osservata; RAW completo conservato.
+- Nuovi decoder/export/dashboard per PID supportati osservati: scalari `013C 0143 0145 0146 014C 015D 018E 019E 01A2`; raggruppati `0167 0168 016B 016C 0173 0177 017F 0183 0187 018B 019D 01A1 01A4` con maschere e sentinelle `FFFF`/no-result trattate come mancanti. `018C` e `0192` interrogati e conservati RAW/catalogo, non decodificati finché layout/scala non sono certi.
+- Schema viaggio 4 additivo (nuove colonne scalari e raggruppate, solo valori freschi del ciclo); polling a livelli: canali rapidi ogni ciclo, medi/lenti a rotazione, sconosciuti supportati uno per ciclo, solo PID dichiarati dalla bitmap.
+- Simulatore coerente col formato CAF reale con padding e con le nuove bitmap/canali; dashboard Diesel/DPF, Motore e Tutti mostra i canali raggruppati con ultimo valore ed età.
+- ECU: export schema 2 con inventario moduli HS/MS candidati fissi ed EPB/CMU esplicitamente `known_not_addressed`; nessuna scansione di indirizzi arbitraria, nessuna scrittura, DTC clear o attuazione. Import schema 1 mantenuto.
+- Conferma fisica 2026-12-29: odometro PCM `22DD01` 127864 km confermato corretto da Antonio col contachilometri. Resta da provare fisicamente la 1.2.0; simulatore/CI non equivalgono alla prova su veicolo.
+
+
 ## 1.1.0 (2)
 - Live integra in sola lettura i DID Mazda DPF già documentati per la sessione ECU: `22042C` PM_ACC, `22042D` PM_GEN, `22F47A` Δp DPF, `220432` contatore rigenerazioni, `220434` distanza dall'ultima rigenerazione, `220380` flag e `22DD01` odometro PCM. Batch lento ogni 20 secondi, separato dai PID Mode 01 veloci.
 - Commutazione ELM temporanea `ATH1`/`ATD0`/`ATSH7E0`/`ATCRA7E8`, risposte validate su header `7E8`, poi ripristino sempre tentato con `ATAR`/`ATSH7DF`/`ATH0`/`ATD1`. NO DATA, risposta negativa UDS e header errato restano valori mancanti; se il ripristino non è confermato la sessione si ferma invece di continuare con indirizzamento incerto. Ogni comando/risposta/errore/latenza resta nel RAW JSONL con fase `mazda_dpf_live`.

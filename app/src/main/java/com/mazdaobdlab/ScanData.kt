@@ -29,7 +29,16 @@ internal fun Scan.json(): JSONObject {
         }
         items.put(o)
     }
-    return JSONObject().put("schema", 1).put("source", origin).put("utc_ms", time)
+    val inventory = JSONArray()
+    Station.entries.forEach { st -> inventory.put(JSONObject().put("station", st.name)
+        .put("label", st.nameIt).put("bus", st.bus).put("tx", st.tx).put("rx", st.rx)
+        .put("address_status", "candidate_fixed")) }
+    inventory.put(JSONObject().put("label", "Freno di stazionamento elettrico EPB")
+        .put("address_status", "known_not_addressed"))
+    inventory.put(JSONObject().put("label", "Multimedia CMU")
+        .put("address_status", "known_not_addressed"))
+    return JSONObject().put("schema", 2).put("module_inventory", inventory)
+        .put("read_only", true).put("source", origin).put("utc_ms", time)
         .put("type", kind.name).put("note", note).put("rows", items).also { json ->
             if (kind == CheckKind.MAZDA) {
                 json.put("dash_km_manual", dashKm ?: JSONObject.NULL)
@@ -41,7 +50,7 @@ internal fun Scan.json(): JSONObject {
 internal fun readScan(text: String): Scan {
     require(text.length <= 512000)
     val o = JSONObject(text)
-    require(o.getInt("schema") == 1)
+    require(o.getInt("schema") in 1..2)
     val source = o.getString("source")
     require(source in setOf("SIM", "OBD"))
     val kind = CheckKind.valueOf(o.getString("type"))

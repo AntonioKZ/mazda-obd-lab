@@ -29,8 +29,8 @@ private val primaryPanel = Color(0xFF1D3442)
 private val order = (listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x0B, 0x2F, 0x7A, 0x7C, 0xA6) + Obd.metrics.keys).distinct()
 private val presets = linkedMapOf(
     "Guida" to listOf(0x0D, 0x0C, 0x42, 0x05, 0x04, 0x5E, 0x23, 0x2F),
-    "Motore" to listOf(0x0C, 0x04, 0x49, 0x61, 0x62, 0x63, 0x23, 0x0B, 0x11, 0x0F, 0x5C),
-    "Diesel/DPF" to listOf(0x0B, 0x05, 0x5C, 0x23, 0x04, 0x62, 0x5E, 0x2F)
+    "Motore" to listOf(0x0C, 0x04, 0x43, 0x49, 0x61, 0x62, 0x63, 0x23, 0x0B, 0x11, 0x45, 0x4C, 0x0F, 0x5C, 0x5D, 0x9E, 0xA2),
+    "Diesel/DPF" to listOf(0x05, 0x5C, 0x23, 0x04, 0x62, 0x5E, 0x3C, 0x46, 0x8E, 0x2F)
 )
 
 @Composable
@@ -43,7 +43,9 @@ internal fun Dashboard(
     benchmark: BenchmarkSummary = BenchmarkSummary(),
     adapterVoltage: Double? = null,
     dieselTimed: Map<Diesel, TimedValue> = emptyMap(),
-    dieselIssues: Map<Diesel, String> = emptyMap()
+    dieselIssues: Map<Diesel, String> = emptyMap(),
+    signalTimed: Map<String, TimedValue> = emptyMap(),
+    signalDetail: Map<Int, String> = emptyMap()
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("sky_d_cockpit_dashboard", 0) }
@@ -106,6 +108,16 @@ internal fun Dashboard(
         if (visible.isNotEmpty()) {
             Text("Strumenti principali", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             InstrumentGrid(visible.take(4), timedValues, supported, focus, nowMs, true)
+        }
+        val signalPids = when (view) {
+            "Diesel/DPF" -> listOf(0x69, 0x70, 0x71, 0x73, 0x77, 0x78, 0x7A, 0x87, 0x66, 0x8B, 0x83, 0xA1)
+            "Motore" -> listOf(0x67, 0x68, 0x6B, 0x6C, 0x9D, 0xA4)
+            "Tutti" -> Powertrain.groups.keys.sorted()
+            else -> emptyList()
+        }.filter { it in supported }
+        if (signalPids.isNotEmpty()) {
+            Text("Canali raggruppati SAE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SignalGrid(signalPids, signalTimed, signalDetail, nowMs)
         }
         if (visible.size > 4) {
             Text("Altri strumenti", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -241,6 +253,32 @@ private fun Instrument(id: Int, timed: TimedValue?, supported: Set<Int>, focus: 
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                     drawRect(quiet.copy(alpha = 0.22f))
                     drawRect(accent, size = size.copy(width = size.width * (value.toFloat() / 100f).coerceIn(0f, 1f)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignalGrid(pids: List<Int>, timed: Map<String, TimedValue>, detail: Map<Int, String>, nowMs: Long) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (pid in pids) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = panel, contentColor = Color.White) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("PID %02X · %s".format(pid, detail[pid] ?: "in attesa"), color = quiet,
+                        style = MaterialTheme.typography.labelLarge)
+                    for (signal in Powertrain.groups.getValue(pid)) {
+                        val tv = timed[signal.key]
+                        val value = tv?.value?.takeIf { it.isFinite() }
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(signal.label, Modifier.weight(1f), color = quiet)
+                            Text(if (value == null) "—" else
+                                String.format(Locale.ITALY, "%,.2f %s", value, signal.unit),
+                                fontWeight = FontWeight.Bold)
+                        }
+                        if (value != null) Text(tv.qualityLabel(nowMs), color = mint,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }

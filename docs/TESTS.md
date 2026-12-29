@@ -1,3 +1,7 @@
+## Sky-D Cockpit 1.2.0 · CAF, PID estesi, ECU inventario
+Test aggiunti: fixture anonimizzate derivate dai formati RAW reali 2026-12-29 per CAF con padding (`0169`, `0170`, `0171`, `0178`, `017A`, `0168`), formato conteggio inline, negativi per conteggio/sequenza/prefisso errati e risposta troncata; maschere boost solo canali dichiarati; decoder scalari/raggruppati nuovi inclusi sentinelle NOx/medie rigenerazione e RAW-only `018C`/`0192`; `220380` a 1 e 4 byte e lunghezze invalide; polling a livelli solo su PID dichiarati con rotazione medi/lenti/sconosciuti; schema viaggio 4; simulatore CAF con padding che risponde a tutti i gruppi dichiarati. Nessun dato reale, GPS o VIN nei test.
+Esiti build/CI e limiti fisici aggiornati sotto dopo l'esecuzione; la prova fisica 1.2.0 su CX-3/V-Linker resta necessaria e distinta da simulatore/CI.
+
 ## Sky-D Cockpit 1.1.0 · Live Mazda DPF
 Test JVM mirati aggiunti in `LiveDieselTest`: whitelist esatta dei sette DID Live e rifiuto di `22042B`, `220435`, `22F469`, scritture e header arbitrari; sequenza setup → DID → ripristino; NO DATA, risposta negativa UDS NRC e header `7E9` come valori mancanti; setup non confermato senza invio DID; errore di trasporto con ripristino tentato e rilancio; ripristino fallito con letture conservate nell'eccezione e tutti i comandi di restore tentati; simulatore che richiede indirizzamento `7E0`/`7E8` e poi ripristina il polling standard; MAP `010B` solo con bitmap che lo dichiara; analisi schema viaggio 3 con colonne Mazda e righe senza batch vuote.
 

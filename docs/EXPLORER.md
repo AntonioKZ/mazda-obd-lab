@@ -1,3 +1,6 @@
+## Aggiornamento 1.2.0 · inventario moduli
+L'export ECU passa a schema 2 (import schema 1 mantenuto) e include `module_inventory`: stazioni candidate fisse HS/MS con bus e indirizzi TX/RX e stato `candidate_fixed`, più EPB (freno di stazionamento elettrico) e CMU (multimedia) con stato `known_not_addressed`. EPB/CMU sono noti dall'inventario Car Scanner ma non vengono interrogati finché i loro indirizzi non sono accertati da evidenza; nessuna scansione di intervalli di indirizzi, nessuna scrittura, cancellazione DTC o attuazione. Servono export HS/MS a veicolo fermo per confermare quali candidate rispondono davvero.
+
 # Verifica ECU · 2.4.1
 
 Da disconnesso apri **ECU**, scegli la rete e premi **Simula** per provare l’intera decodifica senza permessi. **Apri TXT** accetta l’identificazione e i DTC in inglese di Car Scanner. Il testo importato rimane in memoria finché la scheda è aperta. Software, boot ed esiti sono raggruppati per modulo. VIN e seriali non vengono conservati.

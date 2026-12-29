@@ -12,7 +12,7 @@ internal enum class Diesel(val request: String, val label: String, val unit: Str
     PRESSURE("22F47A", "Pressione differenziale", "kPa", 2, "01007200000000"),
     COUNT("220432", "Contatore rigenerazioni", "eventi", 0, "0140"),
     DISTANCE("220434", "Distanza dall’ultima rigenerazione", "km", 1, "00018000"),
-    FLAG("220380", "Indicatore rigenerazione · bit 1", "bit", 0, "00"),
+    FLAG("220380", "Indicatore rigenerazione · bit 0/1", "bit", 0, "00000000"),
     OIL_COUNT("220435", "Contatore OIL_DIL_CNT", "eventi", 0, "03");
 
     companion object {
@@ -38,7 +38,13 @@ internal enum class Diesel(val request: String, val label: String, val unit: Str
                 if (b[0] and 0xF8 != 0 || (b.size == 3 && b[0] != 1)) return missing("Maschera inattesa")
                 ((b[1] shl 8) or b[2]).toShort().toInt() / 100.0
             }
-            FLAG -> if (b.size == 1) ((b[0] shr 1) and 1).toDouble() else null
+            FLAG -> when (b.size) {
+                // Physical CX-3 replies with 4 bytes. Only documented low bits are exposed;
+                // the full payload remains in RAW/export for later semantic confirmation.
+                1 -> (b[0] and 3).toDouble()
+                4 -> (b[3] and 3).toDouble()
+                else -> null
+            }
             OIL_COUNT -> if (b.size == 1) b[0].toDouble() else null
         }
         return if (value == null) missing("Formato non riconosciuto") else DieselValue(this, value)

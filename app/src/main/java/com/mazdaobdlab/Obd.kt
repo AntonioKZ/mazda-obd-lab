@@ -24,7 +24,16 @@ object Obd {
         0x0D to ("Velocità" to "km/h"),
         0x2F to ("Serbatoio" to "%"),
         0x5E to ("Consumo" to "L/h"),
-        0x7A to ("Δp DPF · sperimentale" to "kPa"),
+        0x3C to ("Temperatura catalizzatore B1S1" to "°C"),
+        0x43 to ("Carico assoluto" to "%"),
+        0x45 to ("Farfalla relativa" to "%"),
+        0x46 to ("Temperatura ambiente" to "°C"),
+        0x4C to ("Comando farfalla" to "%"),
+        0x5D to ("Anticipo iniezione" to "°"),
+        0x8E to ("Coppia di attrito" to "%"),
+        0x9E to ("Portata gas scarico" to "kg/h"),
+        0xA2 to ("Carburante per cilindro" to "mg/ciclo"),
+        0x7A to ("Δp DPF standard" to "kPa"),
         0x7C to ("T DPF · sperimentale" to "°C"),
         0xA6 to ("Odometro ECU" to "km")
     )
@@ -40,21 +49,41 @@ object Obd {
 
     fun allowed(command: String) = command in permitted
 
-    // CAF1 may print a 3-digit byte count followed by numbered chunks.
+    /**
+     * ELM327 CAF1 prints either one compact reply or a 3-digit total byte count
+     * followed by numbered chunks. The final chunk is padded to a CAN frame, so
+     * only the declared count is payload. Any sequence/length ambiguity rejects
+     * that segmented reply instead of guessing.
+     */
     private fun frames(raw: String): List<String> {
         val result = mutableListOf<String>()
         var frame = ""
         var next = 0
         var size: Int? = null
+        var segmented = false
         fun flush() {
-            if (frame.isNotEmpty() && (size == null || size == frame.length / 2)) result.add(frame)
+            val declared = size
+            if (frame.isNotEmpty() && (declared == null || frame.length >= declared * 2)) {
+                result.add(if (declared == null) frame else frame.take(declared * 2))
+            }
             frame = ""
             size = null
             next = 0
+            segmented = false
         }
-        for (line in raw.uppercase(Locale.ROOT).substringBefore('>').lines()) {
-            val s = line.trim().removePrefix("SEARCHING...").replace(" ", "")
-            if (s.isEmpty()) continue
+        for (rawLine in raw.uppercase(Locale.ROOT).substringBefore('>').lines()
+            .flatMap { it.split(Regex("\\s+(?=[0-9A-F]:\\s)")) }) {
+            var line = rawLine.trim().removePrefix("SEARCHING...").trim()
+            if (line.isEmpty()) continue
+            // Real V-Linker format: "009 0: 41 69 ..." may also arrive on one line.
+            val inlineCount = Regex("^([0-9A-F]{3})\\s+(0:.*)$").matchEntire(line)
+            if (inlineCount != null) {
+                flush()
+                size = inlineCount.groupValues[1].toInt(16)
+                segmented = true
+                line = inlineCount.groupValues[2]
+            }
+            val s = line.replace(" ", "").replace("\t", "")
             if (s.length >= 2 && s[1] == ':') {
                 val index = s[0].digitToIntOrNull(16) ?: return emptyList()
                 if (index == 0 && next != 0) flush()
@@ -63,11 +92,16 @@ object Obd {
                     !part.all { it.digitToIntOrNull(16) != null }) return emptyList()
                 frame += part
                 next++
+                segmented = true
+                val declared = size
+                if (declared != null && frame.length > declared * 2 + 12) return emptyList()
             } else {
                 flush()
                 if (!s.all { it.digitToIntOrNull(16) != null }) continue
-                if (s.length == 3) size = s.toInt(16)
-                else if (s.length % 2 == 0) result.add(s)
+                if (s.length == 3) {
+                    size = s.toInt(16)
+                    segmented = true
+                } else if (s.length % 2 == 0) result.add(s)
             }
         }
         flush()
@@ -92,8 +126,8 @@ object Obd {
 
     fun decode(pid: Int, response: String): Double? {
         val n = when (pid) {
-            0x04, 0x05, 0x0B, 0x0D, 0x2F, 0x0F, 0x11, 0x33, 0x49, 0x4A, 0x5C, 0x61, 0x62 -> 1
-            0x0C, 0x5E, 0x23, 0x42, 0x63 -> 2
+            0x04, 0x05, 0x0B, 0x0D, 0x2F, 0x0F, 0x11, 0x33, 0x45, 0x46, 0x49, 0x4A, 0x4C, 0x5C, 0x61, 0x62, 0x8E -> 1
+            0x0C, 0x3C, 0x43, 0x5D, 0x5E, 0x23, 0x42, 0x63, 0x9E, 0xA2 -> 2
             0x7A -> 7
             0x7C -> 9
             0xA6 -> 4
@@ -110,8 +144,14 @@ object Obd {
         }
         val value = data.toLong(16)
         return when (pid) {
-            0x04, 0x2F, 0x11, 0x49, 0x4A -> value * 100.0 / 255
-            0x05, 0x0F, 0x5C -> value - 40.0
+            0x04, 0x2F, 0x11, 0x45, 0x49, 0x4A, 0x4C -> value * 100.0 / 255
+            0x43 -> value * 100.0 / 255
+            0x05, 0x0F, 0x46, 0x5C -> value - 40.0
+            0x3C -> value / 10.0 - 40
+            0x5D -> value / 128.0 - 210
+            0x8E -> value - 125.0
+            0x9E -> value / 5.0
+            0xA2 -> value / 32.0
             0x23 -> value * 10.0
             0x0B, 0x33, 0x63 -> value.toDouble()
             0x42 -> value / 1000.0

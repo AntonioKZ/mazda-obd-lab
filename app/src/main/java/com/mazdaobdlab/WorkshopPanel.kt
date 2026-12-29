@@ -177,8 +177,8 @@ internal fun WorkshopPanel() {
             }
             Text(when (mode) {
                 CheckKind.MAZDA -> "Prova sperimentale · odometro PCM, DPF e contatori. Verifica prima i km con il quadro."
-                CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS."
-                CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53."
+                CheckKind.HS -> "500 kbit/s · motore, quadro, ABS, BCM, servosterzo, accesso e SRS. EPB e multimedia CMU sono noti da Car Scanner ma NON indirizzati: indirizzo non accertato, nessuna scansione arbitraria."
+                CheckKind.MS -> "125 kbit/s · quadro e clima. Solo con adattatore MS-CAN che conferma STP53. EPB/CMU non indirizzati finché non accertati."
             }, color = muted)
             Text("Accendi il quadro. Chiudi le altre app OBD e rimani su questa scheda. La lettura termina automaticamente.",
                 style = MaterialTheme.typography.bodySmall)

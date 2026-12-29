@@ -24,6 +24,15 @@ class ObdTest {
         assertNull(Obd.decode(0x7C, raw.replace("00B", "00A")))
     }
 
+    @Test fun cafRejectsWrongCountSequenceAndPrefix() {
+        val raw = "009\r0: 41 7A 01 FF EE 00\r1: 00 00 00 00 00 00 00"
+        assertEquals(-0.18, Obd.decode(0x7A, raw)!!, 0.001)
+        assertNull(Obd.decode(0x7A, raw.replace("009", "00A")))
+        assertNull(Obd.decode(0x7A, raw.replace("1:", "2:")))
+        assertNull(Obd.decode(0x7A, raw.replace("41 7A", "41 7B")))
+        assertNull(Obd.decode(0x7A, raw.substringBefore("1:")))
+    }
+
     @Test fun multipleControllersAreMergedOnlyForSupportAndCodes() {
         assertEquals(setOf(5, 12), Obd.scan { "410008000000\r410000100000" })
         assertNull(Obd.decode(5, "410580\r410581"))

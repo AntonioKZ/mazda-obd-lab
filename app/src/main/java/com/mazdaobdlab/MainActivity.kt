@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
         var adapterVoltage by remember { mutableStateOf<Double?>(null) }
         var supported by remember { mutableStateOf(emptySet<Int>()) }
         var signals by remember { mutableStateOf(emptyMap<String, Double>()) }
+        var signalTimed by remember { mutableStateOf(emptyMap<String, TimedValue>()) }
         var dieselTimed by remember { mutableStateOf(emptyMap<Diesel, TimedValue>()) }
         var dieselIssues by remember { mutableStateOf(emptyMap<Diesel, String>()) }
         var dieselFresh by remember { mutableStateOf(emptyMap<Diesel, Double>()) }
@@ -105,6 +106,7 @@ class MainActivity : ComponentActivity() {
             adapterVoltage = null
             supported = emptySet()
             signals = emptyMap()
+            signalTimed = emptyMap()
             dieselTimed = emptyMap()
             dieselIssues = emptyMap()
             dieselFresh = emptyMap()
@@ -264,6 +266,8 @@ class MainActivity : ComponentActivity() {
                         timedValues = batch[1] as Map<Int, TimedValue>
                         @Suppress("UNCHECKED_CAST")
                         signals = batch[2] as Map<String, Double>
+                        signalTimed = signalTimed + signals.mapValues { (_, v) ->
+                            TimedValue(v, SystemClock.elapsedRealtime(), SystemClock.elapsedRealtime(), ValueQuality.FRESH) }
                         @Suppress("UNCHECKED_CAST")
                         detail = batch[3] as Map<Int, String>
                         @Suppress("UNCHECKED_CAST")
@@ -339,7 +343,7 @@ class MainActivity : ComponentActivity() {
                     if (session == null) WorkshopPanel()
                     else Text("Termina il viaggio e disconnetti Live per accedere alle letture ECU.")
                 }
-                if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage, dieselTimed, dieselIssues)
+                if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage, dieselTimed, dieselIssues, signalTimed, detail)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
                 if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
                 Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk)
@@ -362,7 +366,8 @@ class MainActivity : ComponentActivity() {
                         val value = values[id]
                         Text(when {
                             id in detail -> detail.getValue(id)
-                            id in Powertrain.groups -> "Canali nella scheda Motore"
+                            id in Powertrain.rawOnly -> detail[id] ?: "RAW · layout non decodificato"
+                            id in Powertrain.groups -> detail[id] ?: "Canali raggruppati in dashboard/Motore"
                             metric == null -> "RAW • decoder non disponibile"
                             value == null -> "Nessun dato in questo ciclo"
                             else -> "${value.fmt(2)} ${metric.second}"

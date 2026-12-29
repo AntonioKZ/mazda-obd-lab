@@ -1,6 +1,8 @@
-# Sky-D Cockpit · 1.1.0
+# Sky-D Cockpit · 1.2.0
 
 Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.
+
+Novità 1.2.0: parser ELM CAF multi-frame corretto sul formato reale del V-Linker (EGR A/B, boost comandato, VGT, EGT1–4, Δp DPF standard e MAF ora visibili), `220380` a 4 byte accettato come indicatore bit 0/1 senza semantica inventata, nuovi PID supportati decodificati in dashboard/export (schema viaggio 4), `018C`/`0192` solo RAW, polling a livelli, simulatore CAF con padding, export ECU schema 2 con inventario moduli ed EPB/CMU esplicitamente non indirizzati. Odometro PCM confermato fisicamente; prova 1.2.0 su veicolo ancora da eseguire.
 
 Novità 1.1.0: Live legge anche i DID Mazda DPF `22042C`, `22042D`, `22F47A`, `220432`, `220434`, `220380` e `22DD01` in sola lettura, con batch lento ogni 20 secondi, commutazione temporanea header ELM `7E0`/`ATCRA7E8` e ripristino sicuro della modalità standard. Dashboard Diesel/DPF mostra questi valori Mazda invece dei PID standard assenti; schema viaggio 3 con colonne Mazda esplicite scritte solo al batch fresco. `010B` MAP è usato solo se dichiarato dalla bitmap. Nessun DID EGT/turbo/EGR proprietario è inventato e `22F469` resta fuori senza documentazione payload e confronto fisico. Simulatore e test non sostituiscono la prova su veicolo.
 
