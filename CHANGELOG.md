@@ -6,7 +6,8 @@
 - Marker preventivo generico evento/sintomo con pulsante grande in Live/Viaggi, un tap solo a fermo o da passeggero, timestamp nel log/viaggio e nota aggiungibile dopo a fermo. Antonio ha confermato che i cali di spinta citati nel report erano solo ipotizzati e non avvertiti: nessuna attribuzione di sintomo reale.
 - Baseline più confrontabili: avvisi condizioni termiche/refrigerante/distanza rigenerazione/SIM, statistiche minimo caldo mediane/p10/p90 per MAF/rail/MAP/EGR/VGT e curve Δp DPF mediane per fascia MAF con EGT/refrigerante, salvate come metriche baseline.
 - DTC standard 03/07/0A mantenuti; aggiunti freeze frame Mode 02 read-only con whitelist fissa (`020200` + carico/refrigerante/regime/velocità/farfalla/rail solo se DTC freeze presente) ed evidenziazione P1140 acqua filtro. NO DATA su permanenti/freeze non prova assenza.
-- Test locali: 81 JVM + 5 Python superati. Stessa firma 1.5.0 prevista per aggiornamento diretto; prova HONOR resta verdetto.
+- Audit gate maschere raggruppate: corretti gate `018B` trigger/tempo/distanza (bit 4/5/6), aggiunti tipo rigenerazione e stati NOx; `0170` maschera Mazda 0x05 interpretata come turbo A richiesto + stato A, senza inventare rilevato/B; gate B corretti anche per VGT `0171`.
+- Test locali: 82 JVM + 5 Python superati. Stessa firma 1.5.0 prevista per aggiornamento diretto; prova HONOR resta verdetto.
 
 ## 1.5.0 (9)
 - Nuova scheda **Guida** all'avvio, "Cosa devo fare?": procedure A Controllo completo a fermo (baseline), B Viaggio, C Solo invio log, con checklist e stato automatico (collegato, ECU HS/MS, DTC, Live fermo, viaggio, baseline, export), pulsanti "Vai" e istruzione finale "Invia a Giacomina solo questo ZIP" con nome file. Export duplicato senza nuovi dati avvisato con conferma esplicita.

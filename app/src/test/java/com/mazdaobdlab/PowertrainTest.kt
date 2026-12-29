@@ -47,7 +47,7 @@ class PowertrainTest {
         assertEquals(35.686, egr.getValue("0169_b_cmd_pct"), 0.001)
         assertEquals(0.0, egr.getValue("0169_b_err_pct"), 0.001)
         val boost = Powertrain.read(0x70, "00C 0: 41 70 05 0C 85 00 1: 00 00 00 00 00 00 00").values
-        assertEquals(setOf("0170_cmd_kpa", "0170_b_cmd_kpa"), boost.keys)
+        assertEquals(setOf("0170_cmd_kpa"), boost.keys)
         assertEquals(100.15625, boost.getValue("0170_cmd_kpa"), 0.001)
         assertEquals(89.0196, Powertrain.read(0x71,
             "008\r0: 41 71 03 E3 E3 00\r1: 00 00 00 00 00 00 00").values.getValue("0171_cmd_pct"), 0.001)
@@ -111,5 +111,17 @@ class PowertrainTest {
         assertTrue("0169_b_cmd_pct" in columns)
         assertTrue("018B_regen_trigger_pct" in columns)
         assertTrue("018B_regen_trigger_raw_byte" in columns)
+    }
+
+    @Test fun groupedSupportGates018BAnd0170() {
+        val dpf = Powertrain.read(0x8B, "41 8B 5D 00 2D 00 00 01 42").values
+        assertEquals(45 * 100.0 / 255.0, dpf["018B_regen_trigger_pct"]!!, 1e-9)
+        assertEquals(322.0, dpf["018B_regen_avg_distance_km"]!!, 0.0)
+        assertFalse("018B_regen_avg_time_min" in dpf)
+        assertEquals(0.0, dpf["018B_nox_regen_active"]!!, 0.0)
+        val boost = Powertrain.read(0x70, "41 70 05 1F 40 00 00 00 00 00 00 01").values
+        assertEquals(250.0, boost["0170_cmd_kpa"]!!, 0.0)
+        assertFalse("0170_act_kpa" in boost)
+        assertFalse("0170_b_cmd_kpa" in boost)
     }
 }

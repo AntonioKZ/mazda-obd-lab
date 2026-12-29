@@ -62,6 +62,9 @@ internal object Powertrain {
         Signal(0x87, "0187_map_a_kpa", "MAP A", "kPa"),
         Signal(0x87, "0187_map_b_kpa", "MAP B", "kPa"),
         Signal(0x8B, "018B_regen_active", "Rigenerazione attiva standard", "bit"),
+        Signal(0x8B, "018B_regen_type", "Tipo rigenerazione standard", "bit"),
+        Signal(0x8B, "018B_nox_regen_active", "Rigenerazione NOx attiva", "bit"),
+        Signal(0x8B, "018B_nox_desulf_active", "Desolforazione NOx attiva", "bit"),
         Signal(0x8B, "018B_regen_trigger_pct", "Trigger rigenerazione normalizzato", "%"),
         Signal(0x8B, "018B_regen_trigger_raw_byte", "Trigger rigenerazione byte grezzo", "byte"),
         Signal(0x8B, "018B_regen_avg_time_min", "Tempo medio tra rigenerazioni", "min"),
@@ -140,18 +143,21 @@ internal object Powertrain {
                 if (flag(1)) put("016D_act_kpa", word(3) * 10.0)
             }
             0x70 -> {
-                if ((b[9] and 3) == 3) return Reading(detail = "ECU segnala dati turbo A inaffidabili")
+                // Support bits: cmd A, actual A, status A, cmd B, actual B, status B.
+                // Mazda mask 0x05 therefore declares commanded A + status A only: no actual/B invented.
+                if (flag(2) && (b[9] and 3) == 3) return Reading(detail = "ECU segnala dati turbo A inaffidabili")
                 if (flag(0)) put("0170_cmd_kpa", word(1) / 32.0)
                 if (flag(1)) put("0170_act_kpa", word(3) / 32.0)
-                if (flag(2)) put("0170_b_cmd_kpa", word(5) / 32.0)
-                if (flag(3)) put("0170_b_act_kpa", word(7) / 32.0)
+                if (flag(3)) put("0170_b_cmd_kpa", word(5) / 32.0)
+                if (flag(4)) put("0170_b_act_kpa", word(7) / 32.0)
             }
             0x71 -> {
-                if ((b[5] and 3) == 3) return Reading(detail = "ECU segnala dati VGT A inaffidabili")
+                // Support bits: cmd A, actual A, status A, cmd B, actual B, status B.
+                if (flag(2) && (b[5] and 3) == 3) return Reading(detail = "ECU segnala dati VGT A inaffidabili")
                 if (flag(0)) put("0171_cmd_pct", pct(b[1]))
                 if (flag(1)) put("0171_act_pct", pct(b[2]))
-                if (flag(2)) put("0171_b_cmd_pct", pct(b[3]))
-                if (flag(3)) put("0171_b_act_pct", pct(b[4]))
+                if (flag(3)) put("0171_b_cmd_pct", pct(b[3]))
+                if (flag(4)) put("0171_b_act_pct", pct(b[4]))
             }
             0x73 -> {
                 if (flag(0)) put("0173_exhaust_pressure_b1_kpa", word(1) / 100.0)
@@ -179,14 +185,19 @@ internal object Powertrain {
                 if (flag(1)) put("0187_map_b_kpa", word(3) / 32.0)
             }
             0x8B -> {
+                // Support bits: DPF state/type, NOx regen/desulf state, trigger, avg time, avg distance.
                 if (flag(0)) put("018B_regen_active", (b[1] and 1).toDouble())
-                if (flag(2)) {
+                if (flag(1)) put("018B_regen_type", ((b[1] shr 1) and 1).toDouble())
+                if (flag(2)) put("018B_nox_regen_active", ((b[1] shr 2) and 1).toDouble())
+                if (flag(3)) put("018B_nox_desulf_active", ((b[1] shr 3) and 1).toDouble())
+                if (flag(4)) {
                     // SAE J1979 PID 8B byte C is 0..255 representing 0..100%.
                     put("018B_regen_trigger_pct", b[2] * 100.0 / 255.0)
                     put("018B_regen_trigger_raw_byte", b[2].toDouble())
                 }
-                if (flag(3) && word(3) != 0 && word(3) != 0xFFFF) put("018B_regen_avg_time_min", word(3).toDouble())
-                if (flag(4) && word(5) != 0 && word(5) != 0xFFFF) put("018B_regen_avg_distance_km", word(5).toDouble())
+                // 0/FFFF exclusion is an app plausibility guard, not a claimed SAE sentinel.
+                if (flag(5) && word(3) != 0 && word(3) != 0xFFFF) put("018B_regen_avg_time_min", word(3).toDouble())
+                if (flag(6) && word(5) != 0 && word(5) != 0xFFFF) put("018B_regen_avg_distance_km", word(5).toDouble())
             }
             0x9D -> {
                 put("019D_engine_fuel_gps", word(0) / 50.0)
