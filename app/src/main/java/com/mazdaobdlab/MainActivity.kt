@@ -6,10 +6,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.os.Build
 import android.os.Bundle
 import java.io.File
 import org.json.JSONObject
 import android.os.SystemClock
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -641,6 +645,189 @@ class MainActivity : ComponentActivity() {
                 else -> showLogDetails = true
             }
         }
+        @Composable
+        fun ExportDialogs() {
+        if (incompleteExportWarning) {
+            val procedure = GuideProcedure.valueOf(guideProcedureName)
+            val missing = GuideLogic.missingBeforeExport(procedure, currentGuideState())
+            AlertDialog(
+                onDismissRequest = { incompleteExportWarning = false },
+                title = { Text("Procedura non completa") },
+                text = { Text(buildString {
+                    if (!guideProcedureChosen) appendLine("Non hai scelto esplicitamente la procedura A, B o C.")
+                    if (missing.isNotEmpty()) {
+                        appendLine("Mancano prima dell’unico ZIP finale:")
+                        missing.forEach { appendLine("• $it") }
+                    }
+                    appendLine()
+                    append("La baseline selezionata/ultima salvata (o il riferimento iniziale) sarà comunque allegata automaticamente. Se esporti ora, invia solo questo ZIP e dichiara che la procedura è incompleta.")
+                }) },
+                confirmButton = {
+                    Button(onClick = { incompleteExportWarning = false; tab = 6 }) { Text("Continua procedura") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { incompleteExportWarning = false }) { Text("Annulla") }
+                        TextButton(onClick = {
+                            incompleteExportWarning = false
+                            requestExport(force = true, target = pendingExportTarget)
+                        }) { Text("Esporta comunque") }
+                    }
+                }
+            )
+        }
+        if (duplicateExportWarning) {
+            AlertDialog(
+                onDismissRequest = { duplicateExportWarning = false },
+                title = { Text("ZIP già esportato") },
+                text = { Text("Non risultano nuovi dati rilevanti dall'ultimo export. Un altro ZIP sarebbe quasi identico. Vuoi esportarlo comunque?") },
+                confirmButton = {
+                    Button(onClick = { duplicateExportWarning = false; requestExport(force = true, target = pendingExportTarget) }) { Text("Esporta comunque") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { duplicateExportWarning = false }) { Text("Annulla") }
+                }
+            )
+        }
+        }
+
+
+        val latestTripValues by rememberUpdatedState(values)
+        val latestTripSignals by rememberUpdatedState(signals)
+        val latestTripSource by rememberUpdatedState(source)
+        val latestTripTick by rememberUpdatedState(tick)
+        val latestTripStamp by rememberUpdatedState(sessionStamp)
+        val latestTripFocus by rememberUpdatedState(focus)
+        val latestDieselFresh by rememberUpdatedState(dieselFresh)
+        val latestDieselFreshTick by rememberUpdatedState(dieselFreshTick)
+        val latestDieselPollOk by rememberUpdatedState(dieselPollOk)
+        // Movable content preserves recording state when Sport/Consumi enter/leave fullscreen.
+        val tripsContent = remember {
+            movableContentOf<Boolean, Boolean> { visible, compact ->
+                Trips(latestTripValues, latestTripSignals, latestTripSource, latestTripTick,
+                    latestTripStamp, latestTripFocus, visible, latestDieselFresh,
+                    latestDieselFreshTick, latestDieselPollOk, compactControl = compact,
+                    onTripState = { active, recorded ->
+                        guideTripActive = active
+                        if (recorded) guideTripRecorded = true
+                    })
+            }
+        }
+        DisposableEffect(tab) {
+            val immersive = tab == 7 || tab == 8
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let { controller ->
+                    if (immersive) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    } else {
+                        controller.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = if (immersive) {
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                } else View.SYSTEM_UI_FLAG_VISIBLE
+            }
+            AppSessionLog.log("fullscreen_panel", mapOf("tab" to tab, "immersive" to immersive))
+            onDispose {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    window.insetsController?.show(
+                        WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                } else {
+                    @Suppress("DEPRECATION")
+                    window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+                }
+            }
+        }
+        if (tab == 7 || tab == 8) {
+            // Keep Trips composed (invisible) so an armed/active recording continues in fullscreen.
+            tripsContent(false, false)
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().height(36.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    OutlinedButton(onClick = { tab = 0 },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(36.dp)) { Text("‹ Schede") }
+                    FilterChip(selected = tab == 7, onClick = { tab = 7 }, label = { Text("Sport") }, modifier = Modifier.height(36.dp))
+                    FilterChip(selected = tab == 8, onClick = { tab = 8 }, label = { Text("Consumi") }, modifier = Modifier.height(36.dp))
+                    Text(when {
+                        source == "SIM" -> "SIMULAZIONE"
+                        source == "OBD" -> "OBD · " + when { coreOnly -> "Core"; focus -> "Diagnostico"; else -> "Completo" } +
+                            if (period > 0) " · $period ms" else ""
+                        else -> "Offline · collega in Live"
+                    }, color = muted, style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f), maxLines = 1)
+                    Button(onClick = { requestExport() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(36.dp)) { Text("⇪ Esporta") }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    if (tab == 7) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val actualTimed = signalTimed["01A4_gear_actual"]
+                        val actualFresh = actualTimed?.value != null &&
+                            (actualTimed.ageMs(nowMs) ?: Long.MAX_VALUE) <= 20_000 &&
+                            actualTimed.effectiveQuality(nowMs) != ValueQuality.INVALID
+                        SportPanel(timedValues, signalTimed, dieselTimed, adapterVoltage,
+                            gearEstimator.estimate(timedValues[0x0C]?.value, timedValues[0x0D]?.value,
+                                timedValues[0x49]?.value),
+                            actualTimed?.value?.toInt(), actualFresh,
+                            ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value))
+                    } else {
+                        val baselineStore = remember { BaselineStore(File(noBackupFilesDir, "baselines")) }
+                        val baseline = remember(consumptionVersion) {
+                            val all = baselineStore.list()
+                            all.firstOrNull { it.id == baselineStore.selectedId() } ?: all.firstOrNull()
+                                ?: BaselineSnapshot.initial141()
+                        }
+                        ConsumptionPanel(
+                            session = sessionConsumption.current(),
+                            trip = tripConsumption.current(),
+                            refuel = refuelConsumption.current(),
+                            previousTrip = previousTrip,
+                            baselineAverageL100 = baseline.metrics["trip_fuel_l_100km_estimate"],
+                            baselineLabel = baseline.label,
+                            instantL100 = ConsumptionMath.instantL100(lastFlowLph, timedValues[0x0D]?.value),
+                            flowLph = lastFlowLph, flowSource = lastFlowSource,
+                            fuelLevelPercent = lastFuelLevel,
+                            pricePerLitre = fuelPrice, tankCapacityLitres = tankCapacity,
+                            dpfDistanceKm = dieselTimed[Diesel.DISTANCE]?.value,
+                            dpfRegenCount = dieselTimed[Diesel.COUNT]?.value,
+                            onPriceChanged = { value ->
+                                fuelPrice = value
+                                consumptionPrefs.edit().putFloat("price", value?.toFloat() ?: -1f).apply()
+                                AppSessionLog.log("fuel_price_changed", mapOf("price_per_litre" to value))
+                            },
+                            onCapacityChanged = { value ->
+                                tankCapacity = value
+                                consumptionPrefs.edit().putFloat("capacity", value.toFloat()).apply()
+                                AppSessionLog.log("tank_capacity_changed", mapOf("capacity_litres" to value))
+                            },
+                            onResetSession = {
+                                logConsumption("before_session_reset"); sessionConsumption.reset(); consumptionVersion++
+                            },
+                            onResetTrip = {
+                                logConsumption("before_trip_reset")
+                                previousTrip = tripConsumption.current()
+                                tripConsumption.reset(); persistConsumption()
+                            },
+                            onResetRefuel = {
+                                logConsumption("before_refuel_reset"); refuelConsumption.reset(); persistConsumption()
+                            }
+                        )
+                    }
+                }
+            }
+            ExportDialogs()
+            return
+        }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 10.dp)) {
             val sessionLogger = AppSessionLog.current()
             val memoryLogger = if (sessionLogger == null) AppSessionLog.memoryFallback() else null
@@ -868,12 +1055,7 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk,
-                    compactControl = tab == 0 && source.isNotEmpty(),
-                    onTripState = { active, recorded ->
-                        guideTripActive = active
-                        if (recorded) guideTripRecorded = true
-                    })
+                tripsContent(tab == 2, tab == 0 && source.isNotEmpty())
                 if (tab == 0 && supported.isNotEmpty()) Dashboard(timedValues, supported, focus, source, period, benchmark, adapterVoltage, dieselTimed, dieselIssues, signalTimed, detail)
                 if (session == null && (tab == 1 || tab == 4)) Text("Seleziona Bluetooth o Simulatore in Live.")
                 if (tab == 1 && supported.isNotEmpty()) EnginePanel(supported, values, signals, detail, focus)
@@ -944,48 +1126,8 @@ class MainActivity : ComponentActivity() {
                     if (dtc.isNotEmpty()) Text(dtc)
                 }
                 if (tab == 4 && supported.isNotEmpty()) Text("PID 01 • " + supported.sorted().joinToString(" ") { "%02X".format(it) })
-                if (incompleteExportWarning) {
-                    val procedure = GuideProcedure.valueOf(guideProcedureName)
-                    val missing = GuideLogic.missingBeforeExport(procedure, currentGuideState())
-                    AlertDialog(
-                        onDismissRequest = { incompleteExportWarning = false },
-                        title = { Text("Procedura non completa") },
-                        text = { Text(buildString {
-                            if (!guideProcedureChosen) appendLine("Non hai scelto esplicitamente la procedura A, B o C.")
-                            if (missing.isNotEmpty()) {
-                                appendLine("Mancano prima dell’unico ZIP finale:")
-                                missing.forEach { appendLine("• $it") }
-                            }
-                            appendLine()
-                            append("La baseline selezionata/ultima salvata (o il riferimento iniziale) sarà comunque allegata automaticamente. Se esporti ora, invia solo questo ZIP e dichiara che la procedura è incompleta.")
-                        }) },
-                        confirmButton = {
-                            Button(onClick = { incompleteExportWarning = false; tab = 6 }) { Text("Continua procedura") }
-                        },
-                        dismissButton = {
-                            Row {
-                                TextButton(onClick = { incompleteExportWarning = false }) { Text("Annulla") }
-                                TextButton(onClick = {
-                                    incompleteExportWarning = false
-                                    requestExport(force = true, target = pendingExportTarget)
-                                }) { Text("Esporta comunque") }
-                            }
-                        }
-                    )
-                }
-                if (duplicateExportWarning) {
-                    AlertDialog(
-                        onDismissRequest = { duplicateExportWarning = false },
-                        title = { Text("ZIP già esportato") },
-                        text = { Text("Non risultano nuovi dati rilevanti dall'ultimo export. Un altro ZIP sarebbe quasi identico. Vuoi esportarlo comunque?") },
-                        confirmButton = {
-                            Button(onClick = { duplicateExportWarning = false; requestExport(force = true, target = pendingExportTarget) }) { Text("Esporta comunque") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { duplicateExportWarning = false }) { Text("Annulla") }
-                        }
-                    )
-                }
+                ExportDialogs()
+
             }
         }
     }

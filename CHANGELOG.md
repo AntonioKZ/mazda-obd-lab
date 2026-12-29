@@ -1,3 +1,10 @@
+## 1.5.3 (12)
+- Sport e Consumi si aprono automaticamente a tutto schermo immersivo: nascosti header/log/guida/tab/titoli lunghi, resta una barra minima 36dp con uscita, cambio Sport/Consumi, stato connessione/profilo e export; safe-area rispettata e barre sistema ripristinate uscendo.
+- Corretta causa indicatori tagliati in verticale: gauge non più fissi a 168dp e rimossa sovrapposizione dei figli in `BoxWithConstraints`; griglie calcolate da larghezza/altezza reali con pesi somma 1, nessun scroll verticale/orizzontale in verticale e orizzontale. Font sistema grande: dettagli qualità nascosti e caratteri ridotti in modo controllato.
+- Sport in una schermata: marcia, velocità, giri, acqua, olio, rapporto giri/velocità, MAP, boost richiesto, rail, pedale, EGT1, consumo istantaneo stimato, tensioni ECU/adattatore, trigger/PM_ACC/distanza/contatore DPF. Gauge completi dimensionati dalla cella.
+- Consumi in una schermata: istantaneo/portata/livello/autonomia, card sessione/viaggio/rifornimento con km, consumo medio, litri, costo, tempo, movimento, velocità media/max e soste, più DPF/baseline/precedente. Reset, prezzo gasolio e capacità serbatoio spostati in dialogo secondario.
+- Registrazione viaggio preservata entrando/uscendo dal fullscreen tramite `movableContentOf`; dialoghi export duplicato/procedura incompleta disponibili anche in fullscreen.
+
 # Sky-D Cockpit
 
 ## 1.5.2 (11)

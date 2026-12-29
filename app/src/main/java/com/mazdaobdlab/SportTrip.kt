@@ -168,3 +168,52 @@ internal object ConsumptionMath {
     fun cost(litres: Double, pricePerLitre: Double?): Double? =
         pricePerLitre?.takeIf { it.isFinite() && it > 0 }?.let { litres * it }
 }
+
+/** Pure fullscreen layout arithmetic: every row weight sums to 1, so panels never need scroll. */
+internal data class FullscreenPanelLayout(
+    val landscape: Boolean,
+    val rowWeights: List<Float>,
+    val fontFactor: Float,
+    val showDetails: Boolean,
+    val gapDp: Float
+) {
+    fun rowHeightsDp(availableHeightDp: Float): List<Float> {
+        val gaps = gapDp * (rowWeights.size - 1).coerceAtLeast(0)
+        val usable = (availableHeightDp - gaps).coerceAtLeast(0f)
+        return rowWeights.map { usable * it }
+    }
+    fun fitsHeight(availableHeightDp: Float): Boolean =
+        rowHeightsDp(availableHeightDp).sum() + gapDp * (rowWeights.size - 1).coerceAtLeast(0) <=
+            availableHeightDp + 0.01f
+}
+
+internal fun fullscreenFontFactor(fontScale: Float): Float =
+    (1f / kotlin.math.sqrt(fontScale.coerceIn(0.85f, 2f))).coerceIn(0.72f, 1.08f)
+
+internal fun sportFullscreenLayout(widthDp: Float, heightDp: Float, fontScale: Float = 1f): FullscreenPanelLayout {
+    val landscape = widthDp > heightDp
+    return FullscreenPanelLayout(
+        landscape = landscape,
+        rowWeights = if (landscape) listOf(0.58f, 0.42f)
+            else listOf(0.31f, 0.19f, 0.17f, 0.17f, 0.16f),
+        fontFactor = fullscreenFontFactor(fontScale),
+        showDetails = fontScale <= 1.18f && heightDp >= 520f,
+        gapDp = if (heightDp < 430f) 4f else 5f
+    )
+}
+
+internal fun consumptionFullscreenLayout(widthDp: Float, heightDp: Float, fontScale: Float = 1f): FullscreenPanelLayout {
+    val landscape = widthDp > heightDp
+    return FullscreenPanelLayout(
+        landscape = landscape,
+        rowWeights = if (landscape) listOf(0.20f, 0.64f, 0.16f)
+            else listOf(0.20f, 0.60f, 0.20f),
+        fontFactor = fullscreenFontFactor(fontScale),
+        showDetails = fontScale <= 1.18f && heightDp >= 520f,
+        gapDp = if (heightDp < 430f) 4f else 5f
+    )
+}
+
+/** Diameter kept inside both cell axes after stroke/padding, preventing clipped gauges. */
+internal fun gaugeDiameterDp(cellWidthDp: Float, cellHeightDp: Float, reservedTextDp: Float): Float =
+    minOf(cellWidthDp - 10f, cellHeightDp - reservedTextDp).coerceAtLeast(36f)

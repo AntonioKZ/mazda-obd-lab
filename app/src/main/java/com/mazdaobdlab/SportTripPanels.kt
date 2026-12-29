@@ -3,6 +3,7 @@ package com.mazdaobdlab
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,8 +13,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -21,56 +24,70 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
+private val panelColor = Color(0xFF172730)
+private val trackColor = Color(0xFF31424E)
+
+@Composable
+private fun FullCell(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier, shape = RoundedCornerShape(13.dp), color = panelColor) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 4.dp), content = content)
+    }
+}
+
 @Composable
 private fun Gauge(
     label: String, value: Double?, min: Double, max: Double, unit: String,
     digits: Int = 0, modifier: Modifier = Modifier, redFrom: Double? = null,
-    qualityText: String = ""
+    qualityText: String = "", fontFactor: Float = 1f, showDetails: Boolean = true
 ) {
-    LabCard {
-        Box(modifier.height(168.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize().padding(8.dp)) {
-                val stroke = 14.dp.toPx()
-                val arcSize = Size(size.minDimension - stroke, size.minDimension - stroke)
-                val topLeft = Offset((size.width - arcSize.width) / 2, (size.height - arcSize.height) / 2)
-                drawArc(Color(0xFF31424E), 135f, 270f, false, topLeft, arcSize,
+    FullCell(modifier) {
+        Text(label, color = muted, fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth())
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = minOf(11.dp.toPx(), size.minDimension * 0.10f).coerceAtLeast(5.dp.toPx())
+                val diameter = (size.minDimension - stroke - 4.dp.toPx()).coerceAtLeast(20f)
+                val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                val arcSize = Size(diameter, diameter)
+                drawArc(trackColor, 135f, 270f, false, topLeft, arcSize,
                     style = Stroke(stroke, cap = StrokeCap.Round))
                 val fraction = value?.let { ((it - min) / (max - min)).coerceIn(0.0, 1.0) } ?: 0.0
                 val color = if (redFrom != null && (value ?: min) >= redFrom) Color(0xFFFF8A80) else aqua
                 if (value != null) drawArc(color, 135f, (270.0 * fraction).toFloat(), false,
                     topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
                 val angle = Math.toRadians(135.0 + 270.0 * fraction)
-                val center = Offset(size.width / 2, size.height / 2)
-                val radius = arcSize.minDimension / 2 - stroke
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = diameter / 2f - stroke * 0.85f
                 drawLine(color, center,
                     Offset(center.x + (radius * cos(angle)).toFloat(),
                         center.y + (radius * sin(angle)).toFloat()),
-                    strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(color, 6.dp.toPx(), center)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 54.dp)) {
-                Text(value?.fmt(digits) ?: "—", fontSize = 34.sp, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center, maxLines = 1)
-                Text(unit, color = muted, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    strokeWidth = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(color, 5.dp.toPx(), center)
             }
         }
-        Text(label, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(), maxLines = 1)
-        if (qualityText.isNotEmpty()) Text(qualityText, color = muted,
-            style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(), maxLines = 1)
+        Text("${value?.fmt(digits) ?: "—"} $unit", fontSize = (20f * fontFactor).sp,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+        if (showDetails && qualityText.isNotEmpty()) Text(qualityText, color = muted,
+            fontSize = (8.5f * fontFactor).sp, textAlign = TextAlign.Center, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
     }
 }
 
 @Composable
-private fun MiniMetric(label: String, value: String, detail: String = "", modifier: Modifier = Modifier) {
-    LabCard {
-        Column(modifier.height(74.dp), verticalArrangement = Arrangement.Center) {
-            Text(label, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            if (detail.isNotEmpty()) Text(detail, color = muted,
-                style = MaterialTheme.typography.labelSmall, maxLines = 1)
+private fun MiniMetric(
+    label: String, value: String, detail: String = "", modifier: Modifier = Modifier,
+    fontFactor: Float = 1f, showDetails: Boolean = true, valueSize: Float = 18f
+) {
+    FullCell(modifier) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            Text(label, color = muted, fontSize = (9.5f * fontFactor).sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = (valueSize * fontFactor).sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showDetails && detail.isNotEmpty()) Text(detail, color = muted,
+                fontSize = (8.5f * fontFactor).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -89,23 +106,18 @@ internal fun SportPanel(
     adapterVoltage: Double?,
     gearEstimate: GearEstimate,
     actualGear: Int?,
-    actualGearFresh: Boolean
+    actualGearFresh: Boolean,
+    instantConsumptionL100: Double? = null
 ) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500L) } }
-    val speed = timedValues[0x0D]
-    val rpm = timedValues[0x0C]
-    val coolant = timedValues[0x05]
-    val oil = timedValues[0x5C]
-    val pedal = timedValues[0x49]
-    val ecuVoltage = timedValues[0x42]
-    val map = signalTimed["0187_map_a_kpa"]
-    val boost = signalTimed["0170_cmd_kpa"]
-    val rail = signalTimed["016D_act_kpa"]
-    val egt = signalTimed["0178_egt1_c"]
+    val speed = timedValues[0x0D]; val rpm = timedValues[0x0C]
+    val coolant = timedValues[0x05]; val oil = timedValues[0x5C]
+    val pedal = timedValues[0x49]; val ecuVoltage = timedValues[0x42]
+    val map = signalTimed["0187_map_a_kpa"]; val boost = signalTimed["0170_cmd_kpa"]
+    val rail = signalTimed["016D_act_kpa"]; val egt = signalTimed["0178_egt1_c"]
     val trigger = signalTimed["018B_regen_trigger_pct"]
-    val pm = dieselTimed[Diesel.PM]
-    val regenDistance = dieselTimed[Diesel.DISTANCE]
+    val pm = dieselTimed[Diesel.PM]; val regenDistance = dieselTimed[Diesel.DISTANCE]
     val regenCount = dieselTimed[Diesel.COUNT]
     val gearLabel = when {
         actualGearFresh && actualGear != null -> if (actualGear == 0) "N" else actualGear.toString()
@@ -113,60 +125,7 @@ internal fun SportPanel(
     }
     val gearSource = when {
         actualGearFresh && actualGear != null -> "letta da 01A4"
-        else -> "${gearEstimate.source} · confidenza ${gearEstimate.confidencePercent}%"
-    }
-
-    Text("Sport · quadro strumenti", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    Text("Solo lettura. In marcia guarda la strada: valori grandi, niente interazioni necessarie.",
-        color = amber, style = MaterialTheme.typography.bodySmall)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val landscape = maxWidth > 640.dp
-        if (landscape) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h",
-                    qualityText = quality(speed, now)) }
-                Column(Modifier.weight(0.72f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabCard {
-                        Column(Modifier.fillMaxWidth().height(168.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center) {
-                            Text("MARCIA", color = muted, style = MaterialTheme.typography.labelMedium)
-                            Text(gearLabel, fontSize = 72.sp, fontWeight = FontWeight.Bold,
-                                color = if (actualGearFresh) aqua else amber, maxLines = 1)
-                            Text(gearSource, color = muted, style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center, maxLines = 2)
-                        }
-                    }
-                    MiniMetric("Pedale", "${pedal?.value.fmt(0)} %", quality(pedal, now), Modifier.fillMaxWidth())
-                }
-                Box(Modifier.weight(1f)) { Gauge("Giri motore", rpm?.value, 0.0, 5000.0, "rpm",
-                    redFrom = 4200.0, qualityText = quality(rpm, now)) }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h",
-                    qualityText = quality(speed, now)) }
-                Box(Modifier.weight(1f)) { Gauge("Giri", rpm?.value, 0.0, 5000.0, "rpm",
-                    redFrom = 4200.0, qualityText = quality(rpm, now)) }
-            }
-            LabCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("MARCIA", color = muted, style = MaterialTheme.typography.labelMedium)
-                        Text(gearSource, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
-                    }
-                    Text(gearLabel, fontSize = 64.sp, fontWeight = FontWeight.Bold,
-                        color = if (actualGearFresh) aqua else amber, maxLines = 1)
-                }
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { Gauge("Acqua / refrigerante", coolant?.value, 0.0, 130.0, "°C",
-            redFrom = 105.0, qualityText = quality(coolant, now)) }
-        Box(Modifier.weight(1f)) { Gauge("Olio", oil?.value, 0.0, 150.0, "°C",
-            redFrom = 120.0, qualityText = quality(oil, now)) }
+        else -> "${gearEstimate.source} · ${gearEstimate.confidencePercent}%"
     }
     val metrics = listOf(
         Triple("MAP", "${map?.value.fmt(0)} kPa", quality(map, now)),
@@ -174,24 +133,95 @@ internal fun SportPanel(
         Triple("Rail", rail?.value?.let { "%.0f bar".format(Locale.ROOT, it / 100.0) } ?: "— bar", quality(rail, now)),
         Triple("Pedale", "${pedal?.value.fmt(0)} %", quality(pedal, now)),
         Triple("EGT1", "${egt?.value.fmt(0)} °C", quality(egt, now)),
+        Triple("Consumo ist.", "${instantConsumptionL100.fmt(1)} L/100", "stima"),
         Triple("Tensione ECU", "${ecuVoltage?.value.fmt(2)} V", quality(ecuVoltage, now)),
-        Triple("Tensione adattatore", adapterVoltage?.let { "%.1f V".format(Locale.ROOT, it) } ?: "— V", "ATRV periodico"),
+        Triple("Adattatore", adapterVoltage?.let { "%.1f V".format(Locale.ROOT, it) } ?: "— V", "ATRV"),
+        Triple("DPF trigger", "${trigger?.value.fmt(1)} %", quality(trigger, now)),
         Triple("DPF PM_ACC", "${pm?.value.fmt(3)} g/L", quality(pm, now)),
-        Triple("Trigger DPF", "${trigger?.value.fmt(1)} %", quality(trigger, now)),
-        Triple("Da rigenerazione", "${regenDistance?.value.fmt(1)} km", quality(regenDistance, now)),
-        Triple("Rigenerazioni", regenCount?.value?.fmt(0) ?: "—", quality(regenCount, now)),
-        Triple("Rapporto giri/vel.", gearEstimate.rpmPerKmh?.let { "%.1f rpm/km/h".format(Locale.ROOT, it) } ?: "—", "per stima marcia")
+        Triple("Da rigeneraz.", "${regenDistance?.value.fmt(1)} km", quality(regenDistance, now)),
+        Triple("Rigenerazioni", regenCount?.value?.fmt(0) ?: "—", quality(regenCount, now))
     )
-    metrics.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            row.forEach { (label, value, detail) ->
-                Box(Modifier.weight(1f)) { MiniMetric(label, value, detail, Modifier.fillMaxWidth()) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = sportFullscreenLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+        val gap = layout.gapDp.dp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            if (!layout.landscape) {
+                Row(Modifier.fillMaxWidth().weight(layout.rowWeights[0]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    FullCell(Modifier.weight(0.82f).fillMaxHeight()) {
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            Text("MARCIA", color = muted, fontSize = (11f * layout.fontFactor).sp, fontWeight = FontWeight.Bold)
+                            Text(gearLabel, fontSize = (62f * layout.fontFactor).sp, fontWeight = FontWeight.Bold,
+                                color = if (actualGearFresh) aqua else amber, maxLines = 1)
+                            Text(gearSource, color = muted, fontSize = (8.5f * layout.fontFactor).sp,
+                                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Gauge("Giri", rpm?.value, 0.0, 5000.0, "rpm", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        redFrom = 4200.0, qualityText = quality(rpm, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                }
+                Row(Modifier.fillMaxWidth().weight(layout.rowWeights[1]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Gauge("Acqua", coolant?.value, 0.0, 130.0, "°C", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        redFrom = 105.0, qualityText = quality(coolant, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    Gauge("Olio", oil?.value, 0.0, 150.0, "°C", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        redFrom = 120.0, qualityText = quality(oil, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    MiniMetric("Rapporto giri/vel.", gearEstimate.rpmPerKmh?.let {
+                        "%.1f".format(Locale.ROOT, it) } ?: "—", "rpm per km/h · stima marcia",
+                        Modifier.weight(0.82f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 20f)
+                }
+                metrics.chunked(4).forEachIndexed { index, row ->
+                    Row(Modifier.fillMaxWidth().weight(layout.rowWeights[index + 2]),
+                        horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        row.forEach { (label, value, detail) ->
+                            MiniMetric(label, value, detail, Modifier.weight(1f).fillMaxHeight(),
+                                layout.fontFactor, layout.showDetails, 17f)
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().weight(layout.rowWeights[0]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Gauge("Velocità", speed?.value, 0.0, 220.0, "km/h", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        qualityText = quality(speed, now), fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    FullCell(Modifier.weight(0.72f).fillMaxHeight()) {
+                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            Text("MARCIA", color = muted, fontSize = (11f * layout.fontFactor).sp, fontWeight = FontWeight.Bold)
+                            Text(gearLabel, fontSize = (58f * layout.fontFactor).sp, fontWeight = FontWeight.Bold,
+                                color = if (actualGearFresh) aqua else amber, maxLines = 1)
+                            Text(gearSource, color = muted, fontSize = (8.5f * layout.fontFactor).sp,
+                                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Gauge("Giri", rpm?.value, 0.0, 5000.0, "rpm", modifier = Modifier.weight(1f).fillMaxHeight(),
+                        redFrom = 4200.0, qualityText = quality(rpm, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    Gauge("Acqua", coolant?.value, 0.0, 130.0, "°C", modifier = Modifier.weight(0.82f).fillMaxHeight(),
+                        redFrom = 105.0, qualityText = quality(coolant, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                    Gauge("Olio", oil?.value, 0.0, 150.0, "°C", modifier = Modifier.weight(0.82f).fillMaxHeight(),
+                        redFrom = 120.0, qualityText = quality(oil, now),
+                        fontFactor = layout.fontFactor, showDetails = layout.showDetails)
+                }
+                Column(Modifier.fillMaxWidth().weight(layout.rowWeights[1]),
+                    verticalArrangement = Arrangement.spacedBy(gap)) {
+                    metrics.chunked(6).forEach { row ->
+                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { (label, value, detail) ->
+                                MiniMetric(label, value, detail, Modifier.weight(1f).fillMaxHeight(),
+                                    layout.fontFactor, layout.showDetails, 16f)
+                            }
+                        }
+                    }
+                }
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    Text("Marcia: se fresca è letta da 01A4 (nibble alto 0–6, validata sui log reali). Se vecchia/assente è stimata da giri/velocità con calibrazione appresa solo da marce lette stabili; “?” = folle/frizione/cambio possibile, mai presentata come letta.",
-        color = muted, style = MaterialTheme.typography.bodySmall)
 }
 
 private fun durationText(ms: Long): String {
@@ -202,31 +232,32 @@ private fun durationText(ms: Long): String {
 @Composable
 private fun ConsumptionCard(
     title: String, summary: ConsumptionSummary, pricePerLitre: Double?,
-    resetLabel: String, onReset: () -> Unit
+    modifier: Modifier = Modifier, fontFactor: Float = 1f, showDetails: Boolean = true,
+    columns: Int = 4
 ) {
-    LabCard {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f), maxLines = 1)
-            TextButton(onClick = onReset) { Text(resetLabel) }
-        }
+    FullCell(modifier) {
+        Text(title, fontSize = (14f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
         val rows = listOf(
-            "Km percorsi" to "%.2f km".format(Locale.ROOT, summary.distanceKm),
-            "Tempo / in movimento" to "${durationText(summary.elapsedMs)} / ${durationText(summary.movingMs)}",
-            "Velocità media / in movimento" to "${summary.averageSpeedKmh.fmt(1)} / ${summary.movingAverageSpeedKmh.fmt(1)} km/h",
-            "Velocità massima" to "%.0f km/h".format(Locale.ROOT, summary.maxSpeedKmh),
-            "Consumo medio stimato" to "${summary.averageConsumptionL100.fmt(2)} L/100 km",
-            "Carburante usato stimato" to "%.3f L".format(Locale.ROOT, summary.litresUsed),
+            "Km" to "%.2f".format(Locale.ROOT, summary.distanceKm),
+            "Consumo medio" to "${summary.averageConsumptionL100.fmt(2)} L/100",
+            "Litri stimati" to "%.3f L".format(Locale.ROOT, summary.litresUsed),
             "Costo stimato" to (ConsumptionMath.cost(summary.litresUsed, pricePerLitre)
-                ?.let { "%.2f €".format(Locale.ROOT, it) } ?: "imposta prezzo €/L"),
-            "Soste >5 s" to summary.stops.toString()
+                ?.let { "%.2f €".format(Locale.ROOT, it) } ?: "— €"),
+            "Tempo" to durationText(summary.elapsedMs),
+            "In movimento" to durationText(summary.movingMs),
+            "Velocità media" to "${summary.averageSpeedKmh.fmt(1)} km/h",
+            "Max / soste" to "%.0f km/h · %d".format(Locale.ROOT, summary.maxSpeedKmh, summary.stops)
         )
-        rows.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (label, value) ->
-                    Box(Modifier.weight(1f)) { MiniMetric(label, value, modifier = Modifier.fillMaxWidth()) }
+        Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            rows.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { (label, value) ->
+                        MiniMetric(label, value, modifier = Modifier.weight(1f).fillMaxHeight(),
+                            fontFactor = fontFactor, showDetails = showDetails, valueSize = 15f)
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -254,62 +285,105 @@ internal fun ConsumptionPanel(
     onResetTrip: () -> Unit,
     onResetRefuel: () -> Unit
 ) {
-    var priceText by remember(pricePerLitre) { mutableStateOf(pricePerLitre?.toString().orEmpty()) }
-    var capacityText by remember(tankCapacityLitres) { mutableStateOf(tankCapacityLitres.toString()) }
+    var showSettings by remember { mutableStateOf(false) }
+    var priceText by remember(pricePerLitre, showSettings) { mutableStateOf(pricePerLitre?.toString().orEmpty()) }
+    var capacityText by remember(tankCapacityLitres, showSettings) { mutableStateOf(tankCapacityLitres.toString()) }
     val range = ConsumptionMath.estimatedRangeKm(fuelLevelPercent, tankCapacityLitres,
         trip.averageConsumptionL100 ?: session.averageConsumptionL100 ?: baselineAverageL100)
     val litresInTank = ConsumptionMath.estimatedLitresInTank(fuelLevelPercent, tankCapacityLitres)
+    val delta = if (trip.averageConsumptionL100 != null && previousTrip?.averageConsumptionL100 != null)
+        trip.averageConsumptionL100!! - previousTrip.averageConsumptionL100!! else null
 
-    Text("Viaggio / Consumi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    Text("Stime da velocità e portata carburante integrate; non sono misure alla pompa. Livello 012F può oscillare in marcia.",
-        color = amber, style = MaterialTheme.typography.bodySmall)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { MiniMetric("Consumo istantaneo",
-            "${instantL100.fmt(1)} L/100 km", "solo sopra 5 km/h", Modifier.fillMaxWidth()) }
-        Box(Modifier.weight(1f)) { MiniMetric("Portata",
-            "${flowLph.fmt(2)} L/h", flowSource, Modifier.fillMaxWidth()) }
-        Box(Modifier.weight(1f)) { MiniMetric("Livello serbatoio",
-            "${fuelLevelPercent.fmt(0)} %", litresInTank?.let { "≈ %.1f L stimati".format(Locale.ROOT, it) } ?: "capacità da impostare",
-            Modifier.fillMaxWidth()) }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { MiniMetric("Autonomia stimata",
-            range?.let { "%.0f km".format(Locale.ROOT, it) } ?: "— km",
-            "livello × capacità / consumo medio", Modifier.fillMaxWidth()) }
-        Box(Modifier.weight(1f)) { MiniMetric("DPF da rigenerazione",
-            "${dpfDistanceKm.fmt(1)} km", "contatore ${dpfRegenCount.fmt(0)}", Modifier.fillMaxWidth()) }
-        Box(Modifier.weight(1f)) { MiniMetric("Baseline consumo",
-            "${baselineAverageL100.fmt(2)} L/100 km", baselineLabel, Modifier.fillMaxWidth()) }
-    }
-    ConsumptionCard("Sessione connessione", session, pricePerLitre, "Reset sessione", onResetSession)
-    ConsumptionCard("Viaggio (reset manuale)", trip, pricePerLitre, "Reset viaggio", onResetTrip)
-    ConsumptionCard("Da ultimo rifornimento", refuel, pricePerLitre, "Ho rifornito: reset", onResetRefuel)
-    if (previousTrip != null) {
-        LabCard {
-            Text("Confronto viaggio precedente", fontWeight = FontWeight.Bold)
-            Text("Precedente: %.2f km · %s L/100 km · %.3f L · media %s km/h".format(Locale.ROOT,
-                previousTrip.distanceKm, previousTrip.averageConsumptionL100.fmt(2),
-                previousTrip.litresUsed, previousTrip.averageSpeedKmh.fmt(1)), color = ice)
-            val delta = if (trip.averageConsumptionL100 != null && previousTrip.averageConsumptionL100 != null)
-                trip.averageConsumptionL100!! - previousTrip.averageConsumptionL100!! else null
-            Text("Differenza attuale − precedente: ${delta?.let { "%+.2f L/100 km".format(Locale.ROOT, it) } ?: "n/d"}",
-                color = muted)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = consumptionFullscreenLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+        val gap = layout.gapDp.dp
+        val topMetrics = listOf(
+            Triple("Consumo istantaneo", "${instantL100.fmt(1)} L/100", "stima · >5 km/h"),
+            Triple("Portata", "${flowLph.fmt(2)} L/h", flowSource),
+            Triple("Livello serbatoio", "${fuelLevelPercent.fmt(0)} %",
+                litresInTank?.let { "≈ %.1f L".format(Locale.ROOT, it) } ?: "litri n/d"),
+            Triple("Autonomia stimata", range?.let { "%.0f km".format(Locale.ROOT, it) } ?: "— km",
+                "livello/capacità/consumo")
+        )
+        val bottomMetrics = listOf(
+            Triple("DPF da rigenerazione", "${dpfDistanceKm.fmt(1)} km", "contatore ${dpfRegenCount.fmt(0)}"),
+            Triple("Baseline", "${baselineAverageL100.fmt(2)} L/100", baselineLabel),
+            Triple("Viaggio precedente", previousTrip?.let {
+                "%.1f km · %s L/100".format(Locale.ROOT, it.distanceKm, it.averageConsumptionL100.fmt(2)) } ?: "—",
+                "Δ attuale ${delta?.let { "%+.2f".format(Locale.ROOT, it) } ?: "n/d"} L/100")
+        )
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().weight(layout.rowWeights[0]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                topMetrics.forEach { (label, value, detail) ->
+                    MiniMetric(label, value, detail, Modifier.weight(1f).fillMaxHeight(),
+                        layout.fontFactor, layout.showDetails, 19f)
+                }
+            }
+            if (!layout.landscape) {
+                Column(Modifier.fillMaxWidth().weight(layout.rowWeights[1]),
+                    verticalArrangement = Arrangement.spacedBy(gap)) {
+                    ConsumptionCard("Sessione connessione", session, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
+                    ConsumptionCard("Viaggio", trip, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
+                    ConsumptionCard("Da ultimo rifornimento", refuel, pricePerLitre,
+                        Modifier.fillMaxWidth().weight(1f), layout.fontFactor, layout.showDetails, 4)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().weight(layout.rowWeights[1]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    ConsumptionCard("Sessione", session, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
+                    ConsumptionCard("Viaggio", trip, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
+                    ConsumptionCard("Rifornimento", refuel, pricePerLitre,
+                        Modifier.weight(1f).fillMaxHeight(), layout.fontFactor, layout.showDetails, 2)
+                }
+            }
+            Row(Modifier.fillMaxWidth().weight(layout.rowWeights[2]), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                bottomMetrics.forEach { (label, value, detail) ->
+                    MiniMetric(label, value, detail, Modifier.weight(1f).fillMaxHeight(),
+                        layout.fontFactor, layout.showDetails, 16f)
+                }
+                Button(onClick = { showSettings = true }, modifier = Modifier.weight(0.78f).fillMaxHeight(),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                    Text("Impostazioni\nreset", textAlign = TextAlign.Center,
+                        fontSize = (12f * layout.fontFactor).sp, lineHeight = (14f * layout.fontFactor).sp)
+                }
+            }
         }
     }
-    LabCard {
-        Text("Impostazioni stime", fontWeight = FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(priceText, { priceText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) },
-                label = { Text("Prezzo gasolio €/L") }, modifier = Modifier.weight(1f), singleLine = true)
-            OutlinedTextField(capacityText, { capacityText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
-                label = { Text("Capacità serbatoio L") }, modifier = Modifier.weight(1f), singleLine = true)
-        }
-        Button(onClick = {
-            onPriceChanged(priceText.replace(',', '.').toDoubleOrNull())
-            capacityText.replace(',', '.').toDoubleOrNull()?.takeIf { it in 10.0..120.0 }
-                ?.let(onCapacityChanged)
-        }, modifier = Modifier.fillMaxWidth()) { Text("Salva prezzo e capacità") }
-        Text("Reset separati: sessione = questa connessione; viaggio = percorso scelto da te (il precedente viene conservato per confronto); rifornimento = da quando premi “Ho rifornito”. La registrazione viaggio a segmenti resta nella scheda Viaggi e nello ZIP.",
-            color = muted, style = MaterialTheme.typography.bodySmall)
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Consumi · impostazioni e reset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Stime da velocità/portata integrate, non misure alla pompa. Il livello 012F può oscillare.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(priceText, {
+                        priceText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8)
+                    }, label = { Text("Prezzo gasolio €/L") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(capacityText, {
+                        capacityText = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6)
+                    }, label = { Text("Capacità serbatoio L") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        onPriceChanged(priceText.replace(',', '.').toDoubleOrNull())
+                        capacityText.replace(',', '.').toDoubleOrNull()
+                            ?.takeIf { it in 10.0..120.0 }?.let(onCapacityChanged)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Salva prezzo e capacità") }
+                    HorizontalDivider()
+                    OutlinedButton(onClick = { onResetSession(); showSettings = false },
+                        modifier = Modifier.fillMaxWidth()) { Text("Reset sessione") }
+                    OutlinedButton(onClick = { onResetTrip(); showSettings = false },
+                        modifier = Modifier.fillMaxWidth()) { Text("Reset viaggio (conserva precedente)") }
+                    OutlinedButton(onClick = { onResetRefuel(); showSettings = false },
+                        modifier = Modifier.fillMaxWidth()) { Text("Ho rifornito: reset rifornimento") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Chiudi") } }
+        )
     }
 }
