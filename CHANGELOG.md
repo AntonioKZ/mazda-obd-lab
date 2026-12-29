@@ -7,7 +7,7 @@
 - Schema viaggio 4 additivo (nuove colonne scalari e raggruppate, solo valori freschi del ciclo); polling a livelli: canali rapidi ogni ciclo, medi/lenti a rotazione, sconosciuti supportati uno per ciclo, solo PID dichiarati dalla bitmap.
 - Simulatore coerente col formato CAF reale con padding e con le nuove bitmap/canali; dashboard Diesel/DPF, Motore e Tutti mostra i canali raggruppati con ultimo valore ed età.
 - ECU: export schema 2 con inventario moduli HS/MS candidati fissi ed EPB/CMU esplicitamente `known_not_addressed`; nessuna scansione di indirizzi arbitraria, nessuna scrittura, DTC clear o attuazione. Import schema 1 mantenuto.
-- Conferma fisica 2026-12-29: odometro PCM `22DD01` 127864 km confermato corretto da Antonio col contachilometri. Resta da provare fisicamente la 1.2.0; simulatore/CI non equivalgono alla prova su veicolo.
+- Conferma fisica 2026-12-29: odometro PCM `22DD01` 127864 km confermato corretto da Antonio col contachilometri. Test: 61 JVM + 5 Python superati; CI build 69 su commit `4470700` riuscita. Resta da provare fisicamente la 1.2.0; simulatore/CI non equivalgono alla prova su veicolo.
 
 
 ## 1.1.0 (2)
