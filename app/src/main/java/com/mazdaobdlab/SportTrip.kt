@@ -217,3 +217,53 @@ internal fun consumptionFullscreenLayout(widthDp: Float, heightDp: Float, fontSc
 /** Diameter kept inside both cell axes after stroke/padding, preventing clipped gauges. */
 internal fun gaugeDiameterDp(cellWidthDp: Float, cellHeightDp: Float, reservedTextDp: Float): Float =
     minOf(cellWidthDp - 10f, cellHeightDp - reservedTextDp).coerceAtLeast(36f)
+
+/** Visual-only gauge zones. Thresholds are indicative display bands, not official engine limits or diagnosis. */
+internal enum class GaugeLevel { COLD, NORMAL, CAUTION, DANGER, NEUTRAL }
+internal data class GaugeZone(val start: Double, val end: Double, val level: GaugeLevel) {
+    init { require(end > start) }
+}
+internal fun gaugeFraction(value: Double?, min: Double, max: Double): Double =
+    value?.takeIf { it.isFinite() }?.let { ((it - min) / (max - min)).coerceIn(0.0, 1.0) } ?: 0.0
+internal fun gaugeLevel(value: Double?, zones: List<GaugeZone>): GaugeLevel {
+    if (value == null || !value.isFinite()) return GaugeLevel.NEUTRAL
+    return zones.firstOrNull { value >= it.start && value < it.end }?.level
+        ?: zones.lastOrNull()?.takeIf { value >= it.end }?.level
+        ?: GaugeLevel.NEUTRAL
+}
+internal object SportGaugeZones {
+    val speed = listOf(
+        GaugeZone(0.0, 140.0, GaugeLevel.NORMAL),
+        GaugeZone(140.0, 180.0, GaugeLevel.CAUTION),
+        GaugeZone(180.0, 220.0, GaugeLevel.DANGER)
+    )
+    val rpm = listOf(
+        GaugeZone(0.0, 3500.0, GaugeLevel.NORMAL),
+        GaugeZone(3500.0, 4200.0, GaugeLevel.CAUTION),
+        GaugeZone(4200.0, 5000.0, GaugeLevel.DANGER)
+    )
+    val coolant = listOf(
+        GaugeZone(0.0, 70.0, GaugeLevel.COLD),
+        GaugeZone(70.0, 100.0, GaugeLevel.NORMAL),
+        GaugeZone(100.0, 108.0, GaugeLevel.CAUTION),
+        GaugeZone(108.0, 130.0, GaugeLevel.DANGER)
+    )
+    val oil = listOf(
+        GaugeZone(0.0, 70.0, GaugeLevel.COLD),
+        GaugeZone(70.0, 115.0, GaugeLevel.NORMAL),
+        GaugeZone(115.0, 128.0, GaugeLevel.CAUTION),
+        GaugeZone(128.0, 150.0, GaugeLevel.DANGER)
+    )
+    fun barLevel(value: Double?, cautionFrom: Double, dangerFrom: Double): GaugeLevel = when {
+        value == null || !value.isFinite() -> GaugeLevel.NEUTRAL
+        value >= dangerFrom -> GaugeLevel.DANGER
+        value >= cautionFrom -> GaugeLevel.CAUTION
+        else -> GaugeLevel.NORMAL
+    }
+    fun voltageLevel(value: Double?): GaugeLevel = when {
+        value == null || !value.isFinite() -> GaugeLevel.NEUTRAL
+        value < 12.0 || value > 15.2 -> GaugeLevel.DANGER
+        value < 13.2 || value > 14.8 -> GaugeLevel.CAUTION
+        else -> GaugeLevel.NORMAL
+    }
+}

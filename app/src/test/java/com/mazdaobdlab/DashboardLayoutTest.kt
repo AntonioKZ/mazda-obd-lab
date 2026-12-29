@@ -42,3 +42,34 @@ class FullscreenSportConsumptionLayoutTest {
         org.junit.Assert.assertEquals(36f, gaugeDiameterDp(30f, 50f, 54f), 0.01f)
     }
 }
+
+class SportGaugeZoneTest {
+    @org.junit.Test fun rpmAndTemperatureBandsArePrudentAndOrdered() {
+        org.junit.Assert.assertEquals(GaugeLevel.NORMAL, gaugeLevel(3200.0, SportGaugeZones.rpm))
+        org.junit.Assert.assertEquals(GaugeLevel.CAUTION, gaugeLevel(3900.0, SportGaugeZones.rpm))
+        org.junit.Assert.assertEquals(GaugeLevel.DANGER, gaugeLevel(4500.0, SportGaugeZones.rpm))
+        org.junit.Assert.assertEquals(GaugeLevel.COLD, gaugeLevel(45.0, SportGaugeZones.coolant))
+        org.junit.Assert.assertEquals(GaugeLevel.NORMAL, gaugeLevel(90.0, SportGaugeZones.coolant))
+        org.junit.Assert.assertEquals(GaugeLevel.CAUTION, gaugeLevel(104.0, SportGaugeZones.coolant))
+        org.junit.Assert.assertEquals(GaugeLevel.DANGER, gaugeLevel(112.0, SportGaugeZones.coolant))
+        org.junit.Assert.assertEquals(GaugeLevel.NORMAL, gaugeLevel(100.0, SportGaugeZones.oil))
+        org.junit.Assert.assertEquals(GaugeLevel.DANGER, gaugeLevel(132.0, SportGaugeZones.oil))
+    }
+    @org.junit.Test fun missingValuesStayNeutralAndFractionsClamp() {
+        org.junit.Assert.assertEquals(GaugeLevel.NEUTRAL, gaugeLevel(null, SportGaugeZones.rpm))
+        org.junit.Assert.assertEquals(0.0, gaugeFraction(null, 0.0, 5000.0), 0.0)
+        org.junit.Assert.assertEquals(0.0, gaugeFraction(-10.0, 0.0, 5000.0), 0.0)
+        org.junit.Assert.assertEquals(1.0, gaugeFraction(6000.0, 0.0, 5000.0), 0.0)
+        org.junit.Assert.assertEquals(GaugeLevel.NORMAL, SportGaugeZones.voltageLevel(14.2))
+        org.junit.Assert.assertEquals(GaugeLevel.CAUTION, SportGaugeZones.voltageLevel(12.7))
+        org.junit.Assert.assertEquals(GaugeLevel.DANGER, SportGaugeZones.voltageLevel(15.5))
+    }
+    @org.junit.Test fun zonesCoverGaugeScalesWithoutGaps() {
+        listOf(SportGaugeZones.speed to 220.0, SportGaugeZones.rpm to 5000.0,
+            SportGaugeZones.coolant to 130.0, SportGaugeZones.oil to 150.0).forEach { (zones, max) ->
+            org.junit.Assert.assertEquals(0.0, zones.first().start, 0.0)
+            org.junit.Assert.assertEquals(max, zones.last().end, 0.0)
+            zones.zipWithNext().forEach { (a, b) -> org.junit.Assert.assertEquals(a.end, b.start, 0.0) }
+        }
+    }
+}
