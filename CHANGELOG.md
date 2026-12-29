@@ -2,7 +2,7 @@
 - Sport ridisegnata in stile motorsport mantenendo fullscreen immersivo senza scroll/tagli: gauge Canvas con arco spesso a zone colorate, tacche minori/maggiori, numeri di scala, lancetta luminosa con coda, mozzo, valore digitale grande, glow sobrio e fondo carbonio scuro.
 - Zone visive indicative (non limiti ufficiali né diagnosi): velocità verde/giallo/rosso, giri diesel giallo da 3500 e rosso da 4200 rpm, acqua/olio blu a freddo, verde normale, giallo/rosso a caldo; marcia centrale racing con shift-light.
 - Barre segmentate colorate per MAP/boost/rail/pedale/EGT/consumo/tensioni/DPF e, in Consumi, istantaneo/portata/livello/autonomia/DPF/baseline/precedente; età/qualità preservate, nessuna animazione pesante.
-- Test layout/soglie e packaging da registrare a build completata; prova HONOR resta il verdetto.
+- Test locali: 98 JVM + 5 Python superati, inclusi layout fullscreen e nuove soglie/zone; APK stessa firma 1.5.3, audit classi/packaging superato. CI non confermata dal connettore; prova HONOR resta il verdetto.
 
 ## 1.5.3 (12)
 - Sport e Consumi si aprono automaticamente a tutto schermo immersivo: nascosti header/log/guida/tab/titoli lunghi, resta una barra minima 36dp con uscita, cambio Sport/Consumi, stato connessione/profilo e export; safe-area rispettata e barre sistema ripristinate uscendo.
