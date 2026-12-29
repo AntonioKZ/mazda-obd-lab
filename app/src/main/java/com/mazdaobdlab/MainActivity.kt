@@ -91,6 +91,8 @@ class MainActivity : ComponentActivity() {
         var guideTripRecorded by remember { mutableStateOf(false) }
         var guideTripActive by remember { mutableStateOf(false) }
         var guideBaselineSaved by remember { mutableStateOf(false) }
+        var diagnosticSamples by remember { mutableStateOf(emptyList<TimedSample>()) }
+        var diagnosticSummary by remember { mutableStateOf("") }
         var duplicateExportWarning by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         var rawFile by remember { mutableStateOf<File?>(null) }
@@ -172,6 +174,8 @@ class MainActivity : ComponentActivity() {
             dtc = ""
             observations = emptyMap()
             category = PidCatalog.ALL
+            diagnosticSamples = emptyList()
+            diagnosticSummary = ""
             status = message
         }
         LifecycleStartEffect(Unit) {
@@ -216,11 +220,11 @@ class MainActivity : ComponentActivity() {
             val fast = focus
             val log = File(noBackupFilesDir, "diagnostic-$stamp-$origin.jsonl")
             fun rawRow() = JSONObject().put("source", origin).put("version", BuildConfig.VERSION_NAME)
-                .put("session_utc_ms", stamp).put("profile", if (fast) "focus" else "full")
+                .put("session_utc_ms", stamp).put("profile", if (fast) "diagnostic_fast" else "full")
                 .put("utc_ms", System.currentTimeMillis())
             rawFile = log
             AppSessionLog.attach("raw", log, "RAW connessione $origin")
-            AppSessionLog.log("live_start", mapOf("source" to origin, "profile" to if (fast) "focus" else "full", "raw_file" to log.name))
+            AppSessionLog.log("live_start", mapOf("source" to origin, "profile" to if (fast) "diagnostic_fast" else "full", "raw_file" to log.name))
             val stats = mutableMapOf<Int, PidObservation>()
             var measured = BenchmarkSummary()
             benchmark = measured
@@ -273,11 +277,30 @@ class MainActivity : ComponentActivity() {
                         if (request) {
                             AppSessionLog.log("dtc_read_started")
                             dtc = withContext(Dispatchers.IO) {
+                                val lines = mutableListOf<String>()
+                                val allCodes = mutableListOf<String>()
                                 mapOf("03" to "Memorizzati", "07" to "Pendenti", "0A" to "Permanenti")
-                                    .entries.joinToString("\n") { (cmd, label) ->
+                                    .forEach { (cmd, label) ->
                                         val codes = Obd.dtcs(cmd, query(cmd))
-                                        label + " • " + (codes?.joinToString()?.ifEmpty { "nessuno" } ?: "risposta non disponibile")
+                                        if (codes != null) allCodes += codes
+                                        lines += label + " • " + (codes?.joinToString()?.ifEmpty { "nessuno" } ?: "risposta non disponibile (NO DATA non prova assenza)")
                                     }
+                                if (allCodes.any { it == "P1140" }) lines += "⚠ P1140: acqua nel filtro/separatore gasolio (sedimentor switch). Non cancellarlo prima di registrarlo/scaricare campione."
+                                val freezeCode = Obd.freezeDtc(query("020200"))
+                                when {
+                                    freezeCode == null -> lines += "Freeze frame 02 • risposta non disponibile"
+                                    freezeCode.isEmpty() -> lines += "Freeze frame 02 • nessun DTC associato"
+                                    else -> {
+                                        lines += "Freeze frame 02 • DTC $freezeCode"
+                                        listOf(0x04 to "Carico %", 0x05 to "Refrigerante °C", 0x0C to "Regime rpm",
+                                            0x0D to "Velocità km/h", 0x11 to "Farfalla %", 0x23 to "Rail kPa")
+                                            .forEach { (pid, label) ->
+                                                val cmd = "02%02X00".format(pid)
+                                                Obd.freezeValue(pid, query(cmd))?.let { lines += "  $label • ${it.fmt(1)}" }
+                                            }
+                                    }
+                                }
+                                lines.joinToString("\n")
                             }
                             AppSessionLog.log("dtc_read_completed", mapOf("result" to dtc))
                             guideDtcDone = true
@@ -289,20 +312,33 @@ class MainActivity : ComponentActivity() {
                             val advanced = mutableMapOf<String, Double>()
                             val unreliableSignals = mutableSetOf<String>()
                             val details = mutableMapOf<Int, String>()
+                            val cycleSamples = mutableListOf<TimedSample>()
+                            val responseTimes = linkedMapOf<String, Long>()
+                            val contextValues = linkedMapOf<String, Double>()
+                            timed.forEach { (id, timedValue) -> timedValue.value?.let { contextValues[Obd.command(id)] = it } }
+                            signalTimed.forEach { (key, timedValue) -> timedValue.value?.let { contextValues[key] = it } }
                             for (id in plan.cycle(cycle++)) {
                                 ensureActive()
                                 val raw = query(Obd.command(id))
+                                val responseElapsed = SystemClock.elapsedRealtime()
+                                val responseUtc = System.currentTimeMillis()
+                                responseTimes[Obd.command(id)] = responseElapsed
                                 if (id in Obd.metrics) {
                                     val decoded = Obd.decode(id, raw)
                                     decoded?.let { basic[id] = it }
                                     timed[id] = TimedValue.merge(timed[id], decoded, raw, SystemClock.elapsedRealtime())
                                 }
+                                val sampleValues = contextValues.toMutableMap()
                                 if (id in Powertrain.groups) {
                                     val reading = Powertrain.read(id, raw)
                                     advanced.putAll(reading.values)
                                     unreliableSignals += reading.unreliable
                                     details[id] = reading.detail
+                                    sampleValues.putAll(reading.values)
+                                    contextValues.putAll(reading.values)
                                 }
+                                basic[id]?.let { sampleValues[Obd.command(id)] = it; contextValues[Obd.command(id)] = it }
+                                cycleSamples += TimedSample(Obd.command(id), responseElapsed, responseUtc, sampleValues)
                             }
                             var refreshedAdapterVoltage: Double? = null
                             var atrvAttempted = false
@@ -342,7 +378,8 @@ class MainActivity : ComponentActivity() {
                                 dieselIssueNext = issues.toMap()
                             }
                             listOf<Any>(basic, timed.toMap(), advanced, details, dieselNext,
-                                dieselIssueNext, fresh, polled, pollOk, restoreIssue, unreliableSignals.toSet(), refreshedAdapterVoltage ?: -1.0, atrvAttempted)
+                                dieselIssueNext, fresh, polled, pollOk, restoreIssue, unreliableSignals.toSet(), refreshedAdapterVoltage ?: -1.0, atrvAttempted,
+                                cycleSamples.toList(), responseTimes.toMap())
                         }
                         @Suppress("UNCHECKED_CAST")
                         values = batch[0] as Map<Int, Double>
@@ -359,6 +396,23 @@ class MainActivity : ComponentActivity() {
                         signalTimed = signalTimed + signals.mapValues { (key, v) ->
                             TimedValue(v, signalNow, signalNow,
                                 if (key in unreliableSignals) ValueQuality.INVALID else ValueQuality.FRESH)
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val cycleSamples = batch[13] as List<TimedSample>
+                        @Suppress("UNCHECKED_CAST")
+                        val responseTimes = batch[14] as Map<String, Long>
+                        diagnosticSamples = (diagnosticSamples + cycleSamples).takeLast(6000)
+                        val boostError = Diagnostics.sustainedError(diagnosticSamples, "0170_cmd_kpa", "0187_map_a_kpa", 20.0, minPedalPercent = 20.0)
+                        val railError = Diagnostics.sustainedError(diagnosticSamples, "016D_cmd_kpa", "016D_act_kpa", 20000.0, minPedalPercent = 20.0)
+                        val idleStats = Diagnostics.warmIdleStats(diagnosticSamples)
+                        val dpfCurve = Diagnostics.dpfCurve(diagnosticSamples)
+                        diagnosticSummary = buildString {
+                            append("Turbo/MAP interpolato: ${boostError.interpolatedSamples} campioni, scarto medio ${boostError.meanError?.fmt(1) ?: "n/d"} kPa, peggiore ${boostError.worstError?.fmt(1) ?: "n/d"} kPa, sotto −20 kPa per max ${boostError.longestBelowThresholdMs} ms consecutivi. ")
+                            append("Rail interpolato: scarto medio ${railError.meanError?.div(100)?.fmt(1) ?: "n/d"} bar, peggiore ${railError.worstError?.div(100)?.fmt(1) ?: "n/d"} bar, sotto −200 bar per max ${railError.longestBelowThresholdMs} ms. ")
+                            idleStats["0166_maf_gps"]?.let { append("Minimo caldo MAF mediana ${it.median?.fmt(2)} g/s (p10 ${it.p10?.fmt(2)}, p90 ${it.p90?.fmt(2)}, n=${it.count}). ") }
+                            if (dpfCurve.isNotEmpty()) append("Curva Δp DPF/MAF: " + dpfCurve.joinToString("; ") {
+                                "${it.mafBinGps} g/s→${it.deltaMedianKpa.fmt(2)} kPa (n=${it.count}, EGT ${it.egtMedianC?.fmt(0) ?: "n/d"}°C)"
+                            })
                         }
                         @Suppress("UNCHECKED_CAST")
                         detail = batch[3] as Map<Int, String>
@@ -383,7 +437,10 @@ class MainActivity : ComponentActivity() {
                             "age_ms" to timedValues.mapKeys { Obd.command(it.key) }.mapValues { it.value.ageMs(now) },
                             "signal_quality" to signalTimed.mapValues { it.value.effectiveQuality(now).name },
                             "signal_age_ms" to signalTimed.mapValues { it.value.ageMs(now) },
-                            "unreliable_signals" to unreliableSignals.toList()
+                            "unreliable_signals" to unreliableSignals.toList(),
+                            "profile" to if (fast) "diagnostic_fast" else "full",
+                            "response_elapsed_ms" to responseTimes,
+                            "diagnostic_summary" to diagnosticSummary
                         ))
                         observations = stats.toMap()
                         benchmark = measured
@@ -499,7 +556,7 @@ class MainActivity : ComponentActivity() {
                 else -> "CX-3   /   1.8 SKYACTIV-D   /   2018"
             }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             if (session != null) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text((if (focus) "Ripresa" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
+                Text((if (focus) "Diagnostico rapido" else "Completo") + (if (period > 0) "  ·  $period ms/ciclo" else ""),
                     Modifier.weight(1f), color = muted, style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { AppSessionLog.log("disconnect_button"); stop("Disconnesso") }) { Text("Disconnetti") }
             }
@@ -521,7 +578,7 @@ class MainActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         FilterChip(selected = !focus, onClick = { focus = false; AppSessionLog.log("live_profile_changed", mapOf("profile" to "full")) }, label = { Text("Completo") })
-                        FilterChip(selected = focus, onClick = { focus = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "focus")) }, label = { Text("Ripresa") })
+                        FilterChip(selected = focus, onClick = { focus = true; AppSessionLog.log("live_profile_changed", mapOf("profile" to "diagnostic_fast")) }, label = { Text("Diagnostico rapido") })
                         Button(onClick = {
                             AppSessionLog.log("bluetooth_button", mapOf("permission" to Elm.hasPermission(this@MainActivity)))
                             if (Elm.hasPermission(this@MainActivity)) refresh()
@@ -530,7 +587,7 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = { start(null) },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { Text("Simulatore") }
                     }
-                    Text(if (focus) "Ripresa: pedale, coppia, turbo e rail prioritari."
+                    Text(if (focus) "Diagnostico rapido: 0170→0187→016D→010C→0149→010D→0105 ogni ciclo; altri PID a rotazione ridotta."
                         else "Completo: tutti i canali decodificabili, uno extra a rotazione.",
                         color = muted, style = MaterialTheme.typography.labelSmall)
                     devices.forEach { (name, device) ->
@@ -548,6 +605,22 @@ class MainActivity : ComponentActivity() {
                     val metrics = linkedMapOf<String, Double>()
                     values.forEach { (id, value) -> metrics[Obd.command(id)] = value }
                     signals.forEach { (key, value) -> metrics[key] = value }
+                    signals["018B_regen_trigger_pct"]?.let { metrics["dpf_trigger_percent"] = it }
+                    signals["018B_regen_trigger_raw_byte"]?.let { metrics["dpf_trigger_raw_byte"] = it }
+                    val idle = Diagnostics.warmIdleStats(diagnosticSamples)
+                    idle["010C"]?.median?.let { metrics["idle_rpm_median"] = it }
+                    idle["0166_maf_gps"]?.let { st ->
+                        st.median?.let { metrics["idle_maf_median_gps"] = it }
+                        st.p10?.let { metrics["idle_maf_p10_gps"] = it }
+                        st.p90?.let { metrics["idle_maf_p90_gps"] = it }
+                    }
+                    idle["016D_act_kpa"]?.median?.let { metrics["idle_rail_median_kpa"] = it }
+                    idle["0187_map_a_kpa"]?.median?.let { metrics["idle_map_median_kpa"] = it }
+                    idle["0169_act_pct"]?.median?.let { metrics["idle_egr_a_median_pct"] = it }
+                    idle["0171_act_pct"]?.median?.let { metrics["idle_vgt_median_pct"] = it }
+                    Diagnostics.dpfCurve(diagnosticSamples).forEach { point ->
+                        metrics["dpf_delta_median_maf_${point.mafBinGps}_kpa"] = point.deltaMedianKpa
+                    }
                     dieselTimed.forEach { (channel, timed) -> timed.value?.let { metrics["diesel_" + channel.name.lowercase()] = it } }
                     dieselTimed[Diesel.ODO]?.value?.let { metrics["pcm_odometer_km"] = it }
                     dieselTimed[Diesel.PM]?.value?.let { metrics["dpf_pm_acc_g_l"] = it }
@@ -578,7 +651,7 @@ class MainActivity : ComponentActivity() {
                         exportFileName = logger?.let { SessionLogger.exportFileName(it.startedUtcMs) } ?: "SkyD-Sessione.zip",
                         onGoTab = { tab = it },
                         onExport = { requestExport() },
-                        onBaselineSaved = { guideBaselineSaved = true }
+                        onBaselineSaved = { guideBaselineSaved = true }, diagnosticSummary = diagnosticSummary
                     )
                 }
                 Trips(values, signals, source, tick, sessionStamp, focus, tab == 2, dieselFresh, dieselFreshTick, dieselPollOk,

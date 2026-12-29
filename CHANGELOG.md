@@ -1,5 +1,13 @@
 # Sky-D Cockpit
 
+## 1.5.1 (10)
+- Correzione verificata dal report esterno sui log 29/12/2026: PID `018B` byte C è trigger normalizzato SAE 0..255 → 0..100%; ora `018B_regen_trigger_pct = byte×100/255` (45 → 17,65%) e byte grezzo conservato in `018B_regen_trigger_raw_byte`, RAW invariato. Baseline schema 2; import schema 1 migra automaticamente trigger percentuali legacy e aggiunge byte grezzo. Riferimento iniziale corretto.
+- Profilo **Diagnostico rapido** (ex Ripresa): sequenza ogni ciclo `0170→0187→016D→010C→0149→010D→0105` se dichiarati, altri PID supportati due per ciclo a rotazione per non perdere dashboard/log completo. Timestamp monotonic/UTC per singola risposta negli snapshot; analisi turbo/MAP e rail con interpolazione senza estrapolazione e durata scarto sostenuto, soglie descrittive non diagnostiche.
+- Marker preventivo generico evento/sintomo con pulsante grande in Live/Viaggi, un tap solo a fermo o da passeggero, timestamp nel log/viaggio e nota aggiungibile dopo a fermo. Antonio ha confermato che i cali di spinta citati nel report erano solo ipotizzati e non avvertiti: nessuna attribuzione di sintomo reale.
+- Baseline più confrontabili: avvisi condizioni termiche/refrigerante/distanza rigenerazione/SIM, statistiche minimo caldo mediane/p10/p90 per MAF/rail/MAP/EGR/VGT e curve Δp DPF mediane per fascia MAF con EGT/refrigerante, salvate come metriche baseline.
+- DTC standard 03/07/0A mantenuti; aggiunti freeze frame Mode 02 read-only con whitelist fissa (`020200` + carico/refrigerante/regime/velocità/farfalla/rail solo se DTC freeze presente) ed evidenziazione P1140 acqua filtro. NO DATA su permanenti/freeze non prova assenza.
+- Test locali: 81 JVM + 5 Python superati. Stessa firma 1.5.0 prevista per aggiornamento diretto; prova HONOR resta verdetto.
+
 ## 1.5.0 (9)
 - Nuova scheda **Guida** all'avvio, "Cosa devo fare?": procedure A Controllo completo a fermo (baseline), B Viaggio, C Solo invio log, con checklist e stato automatico (collegato, ECU HS/MS, DTC, Live fermo, viaggio, baseline, export), pulsanti "Vai" e istruzione finale "Invia a Giacomina solo questo ZIP" con nome file. Export duplicato senza nuovi dati avvisato con conferma esplicita.
 - Lettura ECU separata: **Motore PCM**, **HS**, **MS**, **Singola centralina**, **Tutte** (PCM/DPF + HS, MS per ultima). Per modulo: bus, indirizzo TX→RX, stato, identificazione read-only `22F188`/`22F180`/`22F187`, DTC `1902FF`, RAW ed errori distinti (NO DATA/NRC/timeout non significano modulo assente). EPB/CMU restano `known_not_addressed`: nessuna fonte solida CX-3 per indirizzi, nessuna scansione arbitraria, scrittura, cancellazione DTC o attuazione.

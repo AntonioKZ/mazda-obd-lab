@@ -87,6 +87,8 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
     var markers by remember(active) { mutableIntStateOf(0) }
     val stats = remember(active) { TripStats() }
     var summary by remember { mutableStateOf("") }
+    var markerNote by rememberSaveable { mutableStateOf("") }
+    var markerNoteSaved by remember { mutableStateOf(false) }
     var start by remember { mutableLongStateOf(0L) }
 
     fun refresh() {
@@ -158,6 +160,10 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
             if (at != null) {
                 marker = null
                 markers++
+                AppSessionLog.log("symptom_marker", mapOf(
+                    "count" to markers, "trip_elapsed_ms" to at,
+                    "utc_ms" to System.currentTimeMillis(), "source" to source,
+                    "note" to "preventive_generic_marker"))
             }
             stats.add(tick, values[13], values[94])
             val avg = stats.consumption?.let { "%.1f".format(it) } ?: "—"
@@ -231,7 +237,14 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
                 else -> "Consigliato prima di partire"
             }, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2,
                 modifier = Modifier.weight(1f))
+            if (active != null) Button(enabled = marker == null,
+                onClick = { marker = SystemClock.elapsedRealtime() - start; markerNoteSaved = false },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                Text(if (marker == null) "⚑ Segna evento" else "Salvataggio…")
+            }
         }
+        if (active != null) Text("Marker preventivo generico: un solo tap solo a veicolo fermo o da passeggero. Nota dopo, a fermo.",
+            color = amber, style = MaterialTheme.typography.labelSmall)
         return
     }
 
@@ -252,11 +265,21 @@ internal fun Trips(values: Map<Int, Double>, extra: Map<String, Double>, source:
         if (summary.isNotEmpty()) Text("Stime ultima sessione · $summary")
         if (active != null) {
             Text("Registrazione in primo piano · $source")
-            OutlinedButton(enabled = marker == null, onClick = { marker = SystemClock.elapsedRealtime() - start }) {
-                Text(if (marker == null) "Segna calo di potenza  ·  $markers" else "Salvataggio al prossimo ciclo…")
+            Button(enabled = marker == null, onClick = { marker = SystemClock.elapsedRealtime() - start; markerNoteSaved = false },
+                modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
+                Text(if (marker == null) "⚑ Segna evento / sintomo  ·  $markers" else "Salvataggio al prossimo ciclo…")
             }
-            Text("Durante il viaggio può interagire solo un passeggero. Mantieni l’app visibile.",
-                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Marker preventivo generico, non presuppone un sintomo: un solo tap solo a veicolo fermo o da passeggero. La nota si aggiunge dopo, a fermo. Mantieni l’app visibile.",
+                color = amber, style = MaterialTheme.typography.bodySmall)
+        } else if (markers > 0 && !markerNoteSaved) {
+            Text("Nota marker (a veicolo fermo): cosa hai notato, marcia/regime/spie/condizioni.", color = ice)
+            OutlinedTextField(markerNote, { markerNote = it.take(500) },
+                label = { Text("Nota evento/sintomo") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                AppSessionLog.log("symptom_marker_note", mapOf("count" to markers, "note" to markerNote))
+                markerNoteSaved = true
+                message = "Nota marker salvata nel log sessione."
+            }, modifier = Modifier.fillMaxWidth()) { Text("Salva nota marker") }
         } else if (selected.isNotEmpty()) {
             Box {
                 OutlinedButton(onClick = { menu = true }) { Text(selected) }

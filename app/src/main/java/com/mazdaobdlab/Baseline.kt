@@ -19,7 +19,7 @@ internal data class BaselineSnapshot(
     val rawScans: List<JSONObject> = emptyList()
 ) {
     fun json(): JSONObject = JSONObject()
-        .put("schema", 1).put("format", "sky-d-baseline")
+        .put("schema", 2).put("format", "sky-d-baseline")
         .put("id", id).put("label", label).put("created_utc_ms", createdUtcMs)
         .put("odometer_km", odometerKm ?: JSONObject.NULL)
         .put("condition", condition).put("notes", notes).put("source", source)
@@ -33,7 +33,7 @@ internal data class BaselineSnapshot(
         fun parse(text: String): BaselineSnapshot {
             require(text.length <= 2_000_000) { "Baseline troppo grande" }
             val o = JSONObject(text)
-            require(o.optString("format") == "sky-d-baseline" && o.optInt("schema") == 1) { "Formato baseline non riconosciuto" }
+            require(o.optString("format") == "sky-d-baseline" && o.optInt("schema") in 1..2) { "Formato baseline non riconosciuto" }
             fun doubles(name: String): Map<String, Double> {
                 val x = o.optJSONObject(name) ?: return emptyMap()
                 return x.keys().asSequence().mapNotNull { k ->
@@ -50,6 +50,18 @@ internal data class BaselineSnapshot(
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
             }
             val raw = o.optJSONArray("raw_scans") ?: JSONArray()
+            val parsedMetrics = doubles("metrics").toMutableMap()
+            if (o.optInt("schema") == 1) {
+                // 1.5.0 and earlier stored SAE PID 018B byte C (0..255) as if it were percent.
+                parsedMetrics["dpf_trigger_percent"]?.let { rawByte ->
+                    parsedMetrics["dpf_trigger_raw_byte"] = rawByte
+                    parsedMetrics["dpf_trigger_percent"] = rawByte * 100.0 / 255.0
+                }
+                parsedMetrics["018B_regen_trigger_pct"]?.let { rawByte ->
+                    parsedMetrics["018B_regen_trigger_raw_byte"] = rawByte
+                    parsedMetrics["018B_regen_trigger_pct"] = rawByte * 100.0 / 255.0
+                }
+            }
             return BaselineSnapshot(
                 id = o.optString("id").ifBlank { "baseline-${o.optLong("created_utc_ms")}" },
                 label = o.optString("label").ifBlank { "Baseline" }.take(120),
@@ -58,7 +70,7 @@ internal data class BaselineSnapshot(
                 condition = o.optString("condition").take(80),
                 notes = LogRedaction.text(o.optString("notes")).take(1000),
                 source = o.optString("source").take(80),
-                metrics = doubles("metrics"), modules = strings("modules"), dtc = dtc,
+                metrics = parsedMetrics, modules = strings("modules"), dtc = dtc,
                 rawScans = (0 until minOf(raw.length(), 20)).mapNotNull { raw.optJSONObject(it) }
                     .map { LogRedaction.json(it) }
             )
@@ -79,7 +91,11 @@ internal data class BaselineSnapshot(
                 "dpf_distance_since_regen_km" to 98.10,
                 "dpf_pm_acc_g_l" to 0.656,
                 "dpf_pm_gen_g_l" to 3.711,
-                "dpf_trigger_percent" to 45.0,
+                "dpf_trigger_percent" to 45.0 * 100.0 / 255.0,
+                "dpf_trigger_raw_byte" to 45.0,
+                "idle_rpm_median" to 801.0,
+                "idle_maf_median_gps" to 3.31,
+                "idle_rail_median_kpa" to 39800.0,
                 "trip_distance_km" to 21.59,
                 "trip_fuel_l_100km_estimate" to 4.0,
                 "map_max_kpa" to 257.5,

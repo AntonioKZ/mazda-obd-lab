@@ -58,7 +58,8 @@ internal fun HealthPanel(
     exportFileName: String,
     onGoTab: (Int) -> Unit,
     onExport: () -> Unit,
-    onBaselineSaved: () -> Unit
+    onBaselineSaved: () -> Unit,
+    diagnosticSummary: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -185,6 +186,9 @@ internal fun HealthPanel(
         }
         OutlinedTextField(notes, { notes = it.take(1000) }, label = { Text("Note (lavori fatti, sintomi, carburante…)") }, modifier = Modifier.fillMaxWidth())
         Text("Dati pronti ora: ${currentMetrics.size} metriche · ${scans.size} letture ECU in sessione · sorgente ${source.ifBlank { "nessuna" }}", color = ice)
+        if (diagnosticSummary.isNotBlank()) Text("Diagnostica sessione: $diagnosticSummary", color = ice, style = MaterialTheme.typography.bodySmall)
+        if (scans.any { scan -> scan.rows.any { it.reply.faults()?.any { f -> f.code.startsWith("P1140") } == true } })
+            Text("⚠ P1140 rilevato: acqua nel filtro/separatore gasolio. Registra DTC, spia e ml scaricati; non cancellare prima.", color = amber, fontWeight = FontWeight.Bold)
         Button(onClick = {
             scope.launch {
                 val snapshot = snapshotFromCurrent(label, condition, notes, source, currentMetrics, scans)
@@ -231,6 +235,9 @@ internal fun HealthPanel(
                 listOf(10.0, 20.0, 30.0).forEach { value ->
                     FilterChip(threshold == value, { threshold = value }, { Text("${value.toInt()}%") })
                 }
+            }
+            Diagnostics.conditionWarnings(selected, condition, currentMetrics).forEach {
+                Text("Confrontabilità: $it", color = amber, style = MaterialTheme.typography.bodySmall)
             }
             val current = snapshotFromCurrent("Attuale", condition, "", source, currentMetrics, scans)
             val diffs = BaselineCompare.compare(selected, current, threshold)

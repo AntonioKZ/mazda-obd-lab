@@ -63,6 +63,7 @@ internal object Powertrain {
         Signal(0x87, "0187_map_b_kpa", "MAP B", "kPa"),
         Signal(0x8B, "018B_regen_active", "Rigenerazione attiva standard", "bit"),
         Signal(0x8B, "018B_regen_trigger_pct", "Trigger rigenerazione normalizzato", "%"),
+        Signal(0x8B, "018B_regen_trigger_raw_byte", "Trigger rigenerazione byte grezzo", "byte"),
         Signal(0x8B, "018B_regen_avg_time_min", "Tempo medio tra rigenerazioni", "min"),
         Signal(0x8B, "018B_regen_avg_distance_km", "Distanza media tra rigenerazioni", "km"),
         Signal(0x9D, "019D_engine_fuel_gps", "Portata carburante motore", "g/s"),
@@ -179,7 +180,11 @@ internal object Powertrain {
             }
             0x8B -> {
                 if (flag(0)) put("018B_regen_active", (b[1] and 1).toDouble())
-                if (flag(2)) put("018B_regen_trigger_pct", b[2].toDouble())
+                if (flag(2)) {
+                    // SAE J1979 PID 8B byte C is 0..255 representing 0..100%.
+                    put("018B_regen_trigger_pct", b[2] * 100.0 / 255.0)
+                    put("018B_regen_trigger_raw_byte", b[2].toDouble())
+                }
                 if (flag(3) && word(3) != 0 && word(3) != 0xFFFF) put("018B_regen_avg_time_min", word(3).toDouble())
                 if (flag(4) && word(5) != 0 && word(5) != 0xFFFF) put("018B_regen_avg_distance_km", word(5).toDouble())
             }
@@ -206,7 +211,9 @@ internal object Powertrain {
  * one at a time. Only bitmap-advertised PIDs are ever requested.
  */
 internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
-    private val fastIds = listOf(0x0C, 0x0D, 0x49, 0x4A, 0x61, 0x62, 0x70, 0x71,
+    // Diagnostic profile: adjacent request/actual pairs first, then rpm/pedal/speed/coolant.
+    private val diagnosticIds = listOf(0x70, 0x87, 0x6D, 0x0C, 0x49, 0x0D, 0x05)
+    private val fastIds = if (focus) diagnosticIds else listOf(0x0C, 0x0D, 0x49, 0x4A, 0x61, 0x62, 0x70, 0x71,
         0x6D, 0x23, 0x66, 0x69, 0x5E, 0x42, 0x0B, 0x87, 0x04, 0x11)
     private val mediumIds = listOf(0x05, 0x0F, 0x5C, 0x33, 0x78, 0x7A, 0x73, 0x77,
         0x67, 0x68, 0x6B, 0x6C, 0x43, 0x45, 0x4C, 0x5D, 0x9D, 0x9E, 0xA2, 0xA4, 0x3C)
@@ -224,10 +231,17 @@ internal class ScanPlan(supported: Set<Int>, val focus: Boolean) {
     }
     fun cycle(index: Int): List<Int> {
         val result = each.toMutableList()
-        result += subset(medium, index, if (focus) 2 else 5)
-        if (index % 4 == 0) result += subset(slow, index / 4, 3)
-        if (rotating.isNotEmpty()) result += rotating[index % rotating.size]
+        if (focus) {
+            // Keep complete logging/dashboard coverage, but only two reduced-rate
+            // extras per diagnostic cycle, rotating through every other supported PID.
+            val extras = (medium + slow + rotating).distinct()
+            result += subset(extras, index, 2)
+        } else {
+            result += subset(medium, index, 5)
+            if (index % 4 == 0) result += subset(slow, index / 4, 3)
+            if (rotating.isNotEmpty()) result += rotating[index % rotating.size]
+        }
         return result.distinct()
     }
-    val delayMs = if (focus) 200L else 350L
+    val delayMs = if (focus) 100L else 350L
 }

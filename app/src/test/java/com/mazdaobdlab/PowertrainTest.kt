@@ -70,7 +70,11 @@ class PowertrainTest {
             .values.getValue("0173_exhaust_pressure_b1_kpa"), 0.001)
         assertTrue(Powertrain.read(0x83, "00B\r0: 41 83 01 FF FF 00\r1: 00 00 00 00 00 00 00").values.isEmpty())
         val after = Powertrain.read(0x8B, "41 8B 5D 00 0D 00 00 01 42").values
-        assertEquals(13.0, after.getValue("018B_regen_trigger_pct"), 0.001)
+        assertEquals(13.0 * 100.0 / 255.0, after.getValue("018B_regen_trigger_pct"), 0.001)
+        assertEquals(13.0, after.getValue("018B_regen_trigger_raw_byte"), 0.001)
+        val trigger45 = Powertrain.read(0x8B, "41 8B 5D 00 2D 00 00 01 42").values
+        assertEquals(17.6470588, trigger45.getValue("018B_regen_trigger_pct"), 0.0001)
+        assertEquals(45.0, trigger45.getValue("018B_regen_trigger_raw_byte"), 0.001)
         assertEquals(322.0, after.getValue("018B_regen_avg_distance_km"), 0.001)
         assertFalse(after.containsKey("018B_regen_avg_time_min"))
         assertEquals(0.12, Powertrain.read(0x9D, "41 9D 00 06 00 06")
@@ -92,7 +96,9 @@ class PowertrainTest {
             assertTrue(Obd.command(id), Powertrain.read(id, sim.query(Obd.command(id))).values.isNotEmpty())
         }
         val plan = ScanPlan(ids, true)
-        assertTrue(plan.each.containsAll(listOf(0x70, 0x71, 0x6D, 0x0C, 0x0D, 0x5E)))
+        assertEquals(listOf(0x70, 0x87, 0x6D, 0x0C, 0x49, 0x0D, 0x05), plan.each)
+        assertEquals(plan.each, plan.cycle(0).take(plan.each.size))
+        assertEquals(plan.each.size + 2, plan.cycle(0).size)
         assertTrue(plan.cycle(0).size < ScanPlan(ids, false).cycle(0).size)
         val requests = (0 until ids.size * 4).flatMap { plan.cycle(it) }
         assertEquals(ids, requests.toSet())
@@ -104,5 +110,6 @@ class PowertrainTest {
         assertTrue("01A6" in columns)
         assertTrue("0169_b_cmd_pct" in columns)
         assertTrue("018B_regen_trigger_pct" in columns)
+        assertTrue("018B_regen_trigger_raw_byte" in columns)
     }
 }

@@ -136,7 +136,7 @@ class LiveDieselTest {
         assertTrue(0x0B in extendedIds)
         assertEquals(140.0, Obd.decode(0x0B, extended.query("010B"))!!, 0.0)
         assertTrue(0x0B in ScanPlan(extendedIds, false).each)
-        assertTrue(0x0B in ScanPlan(extendedIds, true).each)
+        assertTrue((0 until 40).any { 0x0B in ScanPlan(extendedIds, true).cycle(it) })
 
         val basic = Simulator { 0L }
         val basicIds = Obd.scan(basic::query)

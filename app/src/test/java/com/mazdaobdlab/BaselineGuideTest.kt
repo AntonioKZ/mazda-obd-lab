@@ -21,6 +21,18 @@ class BaselineGuideTest {
         assertTrue(BaselineCompare.dtcChanges(before, after).any { it.contains("P1260") })
     }
 
+    @Test fun baselineSchema1TriggerMigration() {
+        val old = BaselineSnapshot.initial141().json().put("schema", 1)
+        old.getJSONObject("metrics").put("dpf_trigger_percent", 45.0)
+            .remove("dpf_trigger_raw_byte")
+        val parsed = BaselineSnapshot.parse(old.toString())
+        assertEquals(17.6470588, parsed.metrics.getValue("dpf_trigger_percent"), 0.0001)
+        assertEquals(45.0, parsed.metrics.getValue("dpf_trigger_raw_byte"), 0.001)
+        assertEquals(2, parsed.json().getInt("schema"))
+        val reparsed = BaselineSnapshot.parse(parsed.json().toString())
+        assertEquals(17.6470588, reparsed.metrics.getValue("dpf_trigger_percent"), 0.0001)
+    }
+
     @Test fun storeAndFuelEvents() {
         val dir = Files.createTempDirectory("sky-d-baseline").toFile()
         try {

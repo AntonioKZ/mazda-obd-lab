@@ -44,8 +44,9 @@ object Obd {
         require(pid in 0..255)
         return "01" + hex(pid)
     }
+    val freezeCommands = listOf("020200", "020400", "020500", "020C00", "020D00", "021100", "022300")
     private val permitted = initCommands.toSet() + listOf("ATI", "ATDP", "ATRV", "ATCAF1", "ATCFC1") +
-        diagnostic.keys + (0..255).map(::command)
+        diagnostic.keys + freezeCommands + (0..255).map(::command)
 
     fun allowed(command: String) = command in permitted
 
@@ -160,6 +161,36 @@ object Obd {
             0x0C -> value / 4.0
             0x5E -> value / 20.0
             0xA6 -> if (value == 0xFFFFFFFFL) null else value / 10.0
+            else -> null
+        }
+    }
+
+    /** Mode 02 freeze-frame DTC (020200), read-only. Null = unavailable/malformed; 0000 = none. */
+    fun freezeDtc(response: String): String? {
+        val reply = frames(response).firstOrNull { it.startsWith("420200") } ?: return null
+        val body = reply.drop(6)
+        if (body.length < 4) return null
+        val pair = body.take(4)
+        if (pair == "0000") return ""
+        val high = pair.first().digitToIntOrNull(16) ?: return null
+        return "PCBU"[high / 4].toString() + (high % 4) + pair.drop(1)
+    }
+
+    /** Fixed freeze-frame values only; same scaling as Mode 01 for these PIDs. */
+    fun freezeValue(pid: Int, response: String): Double? {
+        if (pid !in listOf(0x04, 0x05, 0x0C, 0x0D, 0x11, 0x23)) return null
+        val prefix = "42" + hex(pid) + "00"
+        val reply = frames(response).firstOrNull { it.startsWith(prefix) } ?: return null
+        val data = reply.drop(prefix.length)
+        val n = if (pid in listOf(0x0C, 0x23)) 2 else 1
+        if (data.length < n * 2) return null
+        val value = data.take(n * 2).toLongOrNull(16) ?: return null
+        return when (pid) {
+            0x04, 0x11 -> value * 100.0 / 255.0
+            0x05 -> value - 40.0
+            0x0C -> value / 4.0
+            0x0D -> value.toDouble()
+            0x23 -> value * 10.0
             else -> null
         }
     }
