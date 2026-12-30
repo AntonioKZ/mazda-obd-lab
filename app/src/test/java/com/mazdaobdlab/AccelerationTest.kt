@@ -219,15 +219,59 @@ class AccelerationTest {
     }
 
     @Test fun layoutFitsPortraitLandscapeAndLargeFontWithoutScrollWeights() {
+        // 393x836 dp approximates the real 1080x2400 HONOR screenshot after
+        // the compact fullscreen bar; 836x393 is the same device rotated.
         listOf(
-            Triple(360f, 760f, 1f), Triple(800f, 340f, 1f),
+            Triple(393f, 836f, 1f), Triple(836f, 393f, 1f),
             Triple(360f, 760f, 1.5f), Triple(800f, 340f, 2f)
         ).forEach { (width, height, fontScale) ->
             val layout = accelerationLayout(width, height, fontScale)
             assertEquals(1f, layout.totalWeight, 0.001f)
             assertEquals(width > height, layout.landscape)
-            assertTrue(layout.graphsWeight >= 0.3f)
+            assertTrue(layout.graphsWeight >= 0.34f)
             assertTrue(layout.safetyWeight > 0f)
+            if (layout.landscape) {
+                assertEquals(6, layout.headlineColumns)
+                assertEquals(1, layout.headlineRows)
+                assertEquals(8, layout.paramsColumns)
+            } else {
+                assertEquals(3, layout.headlineColumns)
+                assertEquals(2, layout.headlineRows)
+                assertEquals(4, layout.paramsColumns)
+                assertEquals(2, layout.paramsRows)
+                // Three headline cells are more than twice as wide as the
+                // six-column 1.5.7 cells that truncated rpm/gear in the screenshot.
+                val headlineCell = (width - 12f) / layout.headlineColumns
+                assertTrue(headlineCell >= 110f)
+                assertTrue(accelerationTextWidthDp("1334 · 2", accelerationAutoFitSp("1334 · 2", headlineCell - 8f, 19f, 9f)) <= headlineCell - 8f)
+                assertTrue(accelerationTextWidthDp("GIRI · MARCIA", 9f) <= headlineCell - 8f)
+                val presetCell = (width - 18f) / 4f
+                assertTrue(accelerationTextWidthDp("60–120", 11f) <= presetCell - 8f)
+                val legendCell = ((width - 9f) / 2f - 8f) / 2f
+                assertTrue(accelerationTextWidthDp("Velocità", 8.5f) <= legendCell)
+                assertTrue(accelerationTextWidthDp("1334 rpm", 8.5f) <= legendCell)
+            }
+        }
+    }
+
+    @Test fun autoFitKeepsEssentialLabelsAndLongValuesInsideCells() {
+        val cases = listOf(
+            Triple("⚠ AREA CHIUSA/LEGALE · PASSEGGERO · NON TOCCARE", 381f, 11f),
+            Triple("▶ ARMA TEST", 150f, 12f),
+            Triple("60–120", 86f, 11f),
+            Triple("GIRI · MARCIA", 119f, 9f),
+            Triple("1334 · 2", 119f, 19f),
+            Triple("CV stimati · 123 kW", 119f, 8.5f),
+            Triple("Core rapido", 84f, 19f),
+            Triple("tocca: storico", 84f, 8.5f),
+            Triple("Giri → velocità", 88f, 8.5f),
+            Triple("123 CV · 90 kW", 88f, 8.5f)
+        )
+        cases.forEach { (text, width, maxSp) ->
+            val fitted = accelerationAutoFitSp(text, width, maxSp, minSp = 7f)
+            assertTrue("$text at $fitted sp in $width dp",
+                accelerationTextWidthDp(text, fitted) <= width + 0.01f)
+            assertTrue(fitted >= 7f)
         }
     }
 }

@@ -1,3 +1,5 @@
+Novità 1.5.8: grafica Accelerazioni ottimizzata dallo screenshot HONOR: barra fullscreen compatta tutta visibile, sicurezza in una riga completa, controlli/preset/ARMA TEST su righe dedicate senza tagli, metriche principali 3x2 in verticale, split/grafici/leggende/parametri/qualità/migliore completi, auto-fit senza ellissi essenziali e fullscreen senza scroll in verticale/orizzontale. Funzioni, tooltip e report invariati.
+
 # Sky-D Cockpit · 1.5.7
 
 Copia distinta e installabile accanto a Mazda OBD Lab, derivata dalla 2.4.2 Sky-D sul ramo `drive-analysis-2.4` (commit di partenza `2184b0f`). Package Android: `com.antonio.skydcockpit`. Archivio e preferenze sono separati; le funzioni restano in sola lettura.

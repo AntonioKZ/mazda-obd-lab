@@ -55,7 +55,7 @@ private fun AccCell(
     onHelp: (IndicatorHelpRequest) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(9.dp)
     val click = if (helpId == null) modifier else modifier
         .semantics {
             role = Role.Button
@@ -67,10 +67,30 @@ private fun AccCell(
         }
     Surface(
         click.background(Brush.linearGradient(listOf(accCarbonB, accCarbonA, Color(0xFF0B141C))), shape)
-            .border(1.dp, accent.copy(alpha = 0.75f), shape),
+            .border(0.8.dp, accent.copy(alpha = 0.62f), shape),
         shape = shape, color = Color.Transparent
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 3.dp), content = content)
+        Column(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp), content = content)
+    }
+}
+
+@Composable
+private fun FitText(
+    text: String,
+    maxSp: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Bold,
+    minSp: Float = 7f,
+    textAlign: TextAlign = TextAlign.Center
+) {
+    BoxWithConstraints(modifier) {
+        val fitted = accelerationAutoFitSp(text, maxWidth.value, maxSp, minSp,
+            bold = fontWeight >= FontWeight.Bold)
+        Text(text, color = color, fontSize = fitted.sp, lineHeight = (fitted * 1.08f).sp,
+            fontWeight = fontWeight, textAlign = textAlign, maxLines = 1,
+            softWrap = false, overflow = TextOverflow.Visible,
+            modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -81,17 +101,14 @@ private fun AccMetric(
     fontFactor: Float = 1f, onHelp: (IndicatorHelpRequest) -> Unit
 ) {
     AccCell(modifier, accent, helpId, "$value $unit".trim(), onHelp = onHelp) {
-        Text(label.uppercase(Locale.ROOT), color = muted, fontSize = (8.5f * fontFactor).sp,
-            lineHeight = (9.5f * fontFactor).sp, fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth())
-        Text(value, color = Color.White, fontSize = (17f * fontFactor).sp,
-            lineHeight = (18f * fontFactor).sp, fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().weight(1f).wrapContentHeight(Alignment.CenterVertically))
-        if (unit.isNotEmpty()) Text(unit, color = accent, fontSize = (8.5f * fontFactor).sp,
-            lineHeight = (9.5f * fontFactor).sp, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        FitText(label.uppercase(Locale.ROOT), 9f * fontFactor, muted,
+            Modifier.fillMaxWidth(), FontWeight.Black, minSp = 7f)
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            FitText(value, 19f * fontFactor, Color.White, Modifier.fillMaxWidth(),
+                FontWeight.Black, minSp = 9f)
+        }
+        if (unit.isNotEmpty()) FitText(unit, 8.5f * fontFactor, accent,
+            Modifier.fillMaxWidth(), FontWeight.Bold, minSp = 7f)
     }
 }
 
@@ -119,10 +136,8 @@ private fun AccGraph(
     val xMax = max(allPoints.maxOfOrNull { it.first } ?: 1.0, xMin + 0.001)
     AccCell(modifier, accEdge, helpId,
         series.joinToString(" · ") { "${it.label} ${it.valueText}" }, onHelp = onHelp) {
-        Text(title.uppercase(Locale.ROOT), color = Color(0xFFD7E6EF),
-            fontSize = (9f * fontFactor).sp, lineHeight = (10f * fontFactor).sp,
-            fontWeight = FontWeight.Black, textAlign = TextAlign.Center, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+        FitText(title.uppercase(Locale.ROOT), 9.5f * fontFactor, Color(0xFFD7E6EF),
+            Modifier.fillMaxWidth(), FontWeight.Black, minSp = 7.5f)
         Canvas(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 2.dp, vertical = 1.dp)) {
             val left = 3f; val right = size.width - 3f
             val top = 3f; val bottom = size.height - 3f
@@ -191,22 +206,24 @@ private fun AccGraph(
                 drawCircle(accEdge, min(size.width, size.height) * 0.08f, center)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             series.forEach { item ->
-                Text("${item.label} ${item.valueText}", color = item.color,
-                    fontSize = (8f * fontFactor).sp, lineHeight = (9f * fontFactor).sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Spiega ${item.label}"
-                        }
-                        .clickable {
-                            onHelp(IndicatorHelpCatalog.request(item.helpId, item.valueText, "",
-                                "Legenda grafico Accelerazioni; apri solo da fermo o da passeggero."))
-                        }
-                        .padding(vertical = 1.dp))
+                Column(Modifier.weight(1f)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Spiega ${item.label}"
+                    }
+                    .clickable {
+                        onHelp(IndicatorHelpCatalog.request(item.helpId, item.valueText, "",
+                            "Legenda grafico Accelerazioni; apri solo da fermo o da passeggero."))
+                    }
+                    .padding(vertical = 1.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    FitText(item.label, 8.5f * fontFactor, item.color,
+                        Modifier.fillMaxWidth(), FontWeight.Black, minSp = 7f)
+                    FitText(item.valueText, 8.5f * fontFactor, Color.White,
+                        Modifier.fillMaxWidth(), FontWeight.Bold, minSp = 7f)
+                }
             }
         }
     }
@@ -273,110 +290,166 @@ internal fun AccelerationPanel(
         "${it.sampleRateHz.fmt(1)} Hz · ±${it.timingUncertaintySec.fmt(2)} s"
     } ?: if (coreActiveOrNext) "Core rapido" else "Core consigliato"
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF08111A)).padding(5.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF08111A)).padding(3.dp)) {
         val fontScale = LocalDensity.current.fontScale
         val layout = accelerationLayout(maxWidth.value, maxHeight.value, fontScale)
         val fontFactor = fullscreenFontFactor(fontScale)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Safety: always visible, never buried in a dialog.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            // Safety: one complete short line, always visible.
             AccCell(Modifier.fillMaxWidth().weight(layout.safetyWeight), accRed,
                 "accel_safety", "Area chiusa/legale · passeggero · nessuna interazione in movimento",
                 onHelp = { selectedHelp = it }) {
-                Text("⚠ SOLO AREA CHIUSA/LEGALE · PASSEGGERO · NON TOCCARE IN MOVIMENTO",
-                    color = Color.White, fontSize = (11f * fontFactor).sp,
-                    lineHeight = (12f * fontFactor).sp, fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().weight(1f).wrapContentHeight(Alignment.CenterVertically))
-                Text("Non usare la strada pubblica come pista. Configura/arma da fermo; report automatico al traguardo.",
-                    color = Color(0xFFFFD6D2), fontSize = (8.5f * fontFactor).sp,
-                    lineHeight = (9.5f * fontFactor).sp, textAlign = TextAlign.Center,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    FitText("⚠ AREA CHIUSA/LEGALE · PASSEGGERO · NON TOCCARE",
+                        11f * fontFactor, Color.White, Modifier.fillMaxWidth(),
+                        FontWeight.Black, minSp = 8f)
+                }
             }
 
-            // Range + arm/cancel/repeat. Disabled while running: no interaction needed.
+            // Controls get dedicated rows in portrait: range, presets, actions.
             AccCell(Modifier.fillMaxWidth().weight(layout.controlsWeight), accCyan,
                 "accel_range", config.label, qualityText, onHelp = { selectedHelp = it }) {
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Stepper("INIZIO", config.startKmh, !engine.active, fontFactor,
-                        onMinus = { onConfig(config.withStart(config.startKmh - 10)) },
-                        onPlus = { onConfig(config.withStart(config.startKmh + 10)) },
-                        modifier = Modifier.weight(1.15f))
-                    Stepper("FINALE", config.finalKmh, !engine.active, fontFactor,
-                        onMinus = { onConfig(config.withFinal(config.finalKmh - 10)) },
-                        onPlus = { onConfig(config.withFinal(config.finalKmh + 10)) },
-                        modifier = Modifier.weight(1.15f))
-                    Column(Modifier.weight(1.35f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Preset("0–60", !engine.active, fontFactor, Modifier.weight(1f)) {
-                                onConfig(AccelerationConfig(0, 60))
+                val statusText = when {
+                    message.isNotEmpty() -> message
+                    !connected -> "Collega OBD Core rapido o avvia SIM"
+                    !coreActiveOrNext -> "Core rapido consigliato da fermo"
+                    else -> "$sourceLabel · $profileLabel · ${engine.reason.ifEmpty { "Pronto ad armare" }}"
+                }
+                if (layout.landscape) {
+                    Row(Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Stepper("INIZIO", config.startKmh, !engine.active, fontFactor,
+                            onMinus = { onConfig(config.withStart(config.startKmh - 10)) },
+                            onPlus = { onConfig(config.withStart(config.startKmh + 10)) },
+                            modifier = Modifier.weight(1.15f))
+                        Stepper("FINALE", config.finalKmh, !engine.active, fontFactor,
+                            onMinus = { onConfig(config.withFinal(config.finalKmh - 10)) },
+                            onPlus = { onConfig(config.withFinal(config.finalKmh + 10)) },
+                            modifier = Modifier.weight(1.15f))
+                        Column(Modifier.weight(1.7f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Preset("0–60", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(0, 60)) }
+                                Preset("0–100", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(0, 100)) }
+                                Preset("40–100", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(40, 100)) }
+                                Preset("60–120", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(60, 120)) }
                             }
-                            Preset("0–100", !engine.active, fontFactor, Modifier.weight(1f)) {
-                                onConfig(AccelerationConfig(0, 100))
-                            }
-                            Preset("40–100", !engine.active, fontFactor, Modifier.weight(1f)) {
-                                onConfig(AccelerationConfig(40, 100))
-                            }
-                            Preset("60–120", !engine.active, fontFactor, Modifier.weight(1f)) {
-                                onConfig(AccelerationConfig(60, 120))
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            if (engine.active) {
-                                Button(onClick = onCancel, modifier = Modifier.weight(1f).height(34.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = accRed),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-                                    Text("ANNULLA", fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Black)
-                                }
-                            } else {
-                                Button(onClick = onArm, enabled = connected,
-                                    modifier = Modifier.weight(1f).height(34.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = accGreen,
-                                        contentColor = Color(0xFF062016)),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-                                    Text("▶ ARMA TEST", fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Black)
-                                }
-                                OutlinedButton(onClick = onRepeat, modifier = Modifier.weight(0.72f).height(34.dp),
-                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)) {
-                                    Text("RIPETI", fontSize = (10f * fontFactor).sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                if (engine.active) {
+                                    Button(onClick = onCancel, modifier = Modifier.weight(1f).height(32.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accRed),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
+                                        FitText("ANNULLA", 11f * fontFactor, Color.White,
+                                            Modifier.fillMaxWidth(), FontWeight.Black, minSp = 8f)
+                                    }
+                                } else {
+                                    Button(onClick = onArm, enabled = connected,
+                                        modifier = Modifier.weight(1.25f).height(32.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = accGreen,
+                                            contentColor = Color(0xFF062016)),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
+                                        FitText("▶ ARMA TEST", 11f * fontFactor, Color(0xFF062016),
+                                            Modifier.fillMaxWidth(), FontWeight.Black, minSp = 8f)
+                                    }
+                                    OutlinedButton(onClick = onRepeat, modifier = Modifier.weight(0.75f).height(32.dp),
+                                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp)) {
+                                        FitText("RIPETI", 10f * fontFactor, accCyan,
+                                            Modifier.fillMaxWidth(), FontWeight.Bold, minSp = 8f)
+                                    }
                                 }
                             }
                         }
                     }
+                } else {
+                    Row(Modifier.fillMaxWidth().weight(0.42f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Stepper("INIZIO", config.startKmh, !engine.active, fontFactor,
+                            onMinus = { onConfig(config.withStart(config.startKmh - 10)) },
+                            onPlus = { onConfig(config.withStart(config.startKmh + 10)) },
+                            modifier = Modifier.weight(1f))
+                        Stepper("FINALE", config.finalKmh, !engine.active, fontFactor,
+                            onMinus = { onConfig(config.withFinal(config.finalKmh - 10)) },
+                            onPlus = { onConfig(config.withFinal(config.finalKmh + 10)) },
+                            modifier = Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth().weight(0.25f),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Preset("0–60", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(0, 60)) }
+                        Preset("0–100", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(0, 100)) }
+                        Preset("40–100", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(40, 100)) }
+                        Preset("60–120", !engine.active, fontFactor, Modifier.weight(1f)) { onConfig(AccelerationConfig(60, 120)) }
+                    }
+                    Row(Modifier.fillMaxWidth().weight(0.33f),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (engine.active) {
+                            Button(onClick = onCancel, modifier = Modifier.weight(1.35f).fillMaxHeight(),
+                                colors = ButtonDefaults.buttonColors(containerColor = accRed),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
+                                FitText("ANNULLA", 12f * fontFactor, Color.White,
+                                    Modifier.fillMaxWidth(), FontWeight.Black, minSp = 9f)
+                            }
+                        } else {
+                            Button(onClick = onArm, enabled = connected,
+                                modifier = Modifier.weight(1.35f).fillMaxHeight(),
+                                colors = ButtonDefaults.buttonColors(containerColor = accGreen,
+                                    contentColor = Color(0xFF062016)),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)) {
+                                FitText("▶ ARMA TEST", 12f * fontFactor, Color(0xFF062016),
+                                    Modifier.fillMaxWidth(), FontWeight.Black, minSp = 9f)
+                            }
+                            OutlinedButton(onClick = onRepeat,
+                                modifier = Modifier.weight(0.75f).fillMaxHeight(),
+                                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp)) {
+                                FitText("RIPETI", 11f * fontFactor, accCyan,
+                                    Modifier.fillMaxWidth(), FontWeight.Bold, minSp = 8f)
+                            }
+                        }
+                    }
                 }
-                Text(
-                    when {
-                        message.isNotEmpty() -> message
-                        !connected -> "Collega OBD in Core rapido o avvia SIM; poi arma da fermo/passeggero."
-                        !coreActiveOrNext -> "Profilo attuale: $profileLabel. Core rapido consigliato: imposta per prossima connessione da fermo."
-                        else -> "$sourceLabel · $profileLabel · ${engine.reason.ifEmpty { "Pronto ad armare." }}"
-                    },
+                Text(statusText,
                     color = if (coreActiveOrNext) muted else accYellow,
                     fontSize = (8.5f * fontFactor).sp, lineHeight = (9.5f * fontFactor).sp,
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                    textAlign = TextAlign.Center, maxLines = 2, softWrap = true,
+                    overflow = TextOverflow.Visible, modifier = Modifier.fillMaxWidth()
                         .clickable(enabled = !connected || !coreActiveOrNext) { onUseCoreNext() })
             }
 
-            // Headline result/live values.
-            Row(Modifier.fillMaxWidth().weight(layout.headlineWeight),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                AccMetric(stateText, elapsed?.let { it.fmt(2) } ?: "—", "secondi · ${config.label}",
-                    "accel_time", Modifier.weight(1.25f),
-                    if (engine.state == AccelerationState.COMPLETED) accGreen else accYellow,
-                    fontFactor) { selectedHelp = it }
-                AccMetric("Velocità", displaySpeed.fmt(0), "km/h → ${config.finalKmh}",
-                    "speed", Modifier.weight(1f), accCyan, fontFactor) { selectedHelp = it }
-                AccMetric("Giri / marcia", "${displayRpm.fmt(0)} · ${displayGear?.toString() ?: "—"}",
-                    currentGearSource.ifEmpty { "rpm · marcia" }, "gear",
-                    Modifier.weight(1.15f), accViolet, fontFactor) { selectedHelp = it }
-                AccMetric("Distanza", (report?.distanceM ?: engine.distanceM).fmt(0), "metri",
-                    "accel_distance", Modifier.weight(0.95f), accOrange, fontFactor) { selectedHelp = it }
-                AccMetric("Accel. max", (report?.maxAccelerationMs2 ?: engine.maxAccelerationMs2).fmt(2),
+            // Headline metrics: 3x2 portrait, 6x1 landscape. No essential ellipsis.
+            val headline: List<@Composable (Modifier) -> Unit> = listOf(
+                { m -> AccMetric(stateText, elapsed?.let { it.fmt(2) } ?: "—", "secondi · ${config.label}",
+                    "accel_time", m, if (engine.state == AccelerationState.COMPLETED) accGreen else accYellow,
+                    fontFactor) { selectedHelp = it } },
+                { m -> AccMetric("Velocità", displaySpeed.fmt(0), "km/h → ${config.finalKmh}",
+                    "speed", m, accCyan, fontFactor) { selectedHelp = it } },
+                { m -> AccMetric("Giri · marcia", "${displayRpm.fmt(0)} · ${displayGear?.toString() ?: "—"}",
+                    currentGearSource.ifEmpty { "rpm · marcia" }, "gear", m, accViolet,
+                    fontFactor) { selectedHelp = it } },
+                { m -> AccMetric("Distanza", (report?.distanceM ?: engine.distanceM).fmt(0), "metri",
+                    "accel_distance", m, accOrange, fontFactor) { selectedHelp = it } },
+                { m -> AccMetric("Accel. max", (report?.maxAccelerationMs2 ?: engine.maxAccelerationMs2).fmt(2),
                     "m/s² · ${(report?.maxG ?: engine.maxAccelerationMs2?.div(9.80665)).fmt(2)} g",
-                    "accel_g", Modifier.weight(1.05f), accRed, fontFactor) { selectedHelp = it }
-                AccMetric("Potenza picco", displayPowerCv.fmt(0), "CV stimati · ${displayPowerKw.fmt(0)} kW",
-                    "power", Modifier.weight(1.15f), accGreen, fontFactor) { selectedHelp = it }
+                    "accel_g", m, accRed, fontFactor) { selectedHelp = it } },
+                { m -> AccMetric("Potenza", displayPowerCv.fmt(0), "CV stimati · ${displayPowerKw.fmt(0)} kW",
+                    "power", m, accGreen, fontFactor) { selectedHelp = it } }
+            )
+            if (layout.landscape) {
+                Row(Modifier.fillMaxWidth().weight(layout.headlineWeight),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    headline.forEach { metric -> metric(Modifier.weight(1f).fillMaxHeight()) }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().weight(layout.headlineWeight),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        headline.take(3).forEach { metric -> metric(Modifier.weight(1f).fillMaxHeight()) }
+                    }
+                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        headline.drop(3).forEach { metric -> metric(Modifier.weight(1f).fillMaxHeight()) }
+                    }
+                }
             }
 
             // Splits every 10 km/h.
@@ -384,10 +457,8 @@ internal fun AccelerationPanel(
                 "accel_split", engine.liveSplits.joinToString(" · ") {
                     "${it.targetKmh}: ${it.cumulativeSec.fmt(2)} s"
                 }.ifEmpty { "Nessuno split ancora" }, onHelp = { selectedHelp = it }) {
-                Text("SPLIT OGNI 10 KM/H · TEMPO CUMULATIVO / TRATTO",
-                    color = muted, fontSize = (8.5f * fontFactor).sp,
-                    lineHeight = (9.5f * fontFactor).sp, fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                FitText("SPLIT OGNI 10 KM/H · CUMULATIVO / TRATTO", 8.5f * fontFactor,
+                    muted, Modifier.fillMaxWidth(), FontWeight.Black, minSp = 7f)
                 val targets = config.splitTargets
                 val rows = if (targets.size > 10) 2 else 1
                 Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -429,7 +500,7 @@ internal fun AccelerationPanel(
             val graphs: List<@Composable (Modifier) -> Unit> = listOf(
                 { modifier ->
                     AccGraph("Tempo–velocità", "accel_curve_time_speed", listOf(
-                        AccSeries("Vel.", accCyan,
+                        AccSeries("Velocità", accCyan,
                             samples.map { elapsedOf(it) to it.speedKmh }, "speed",
                             "${displaySpeed.fmt(0)} km/h"),
                         AccSeries("Giri/100", accViolet,
@@ -438,8 +509,8 @@ internal fun AccelerationPanel(
                     ), timeMarkers, modifier = modifier, fontFactor = fontFactor) { selectedHelp = it }
                 },
                 { modifier ->
-                    AccGraph("Tempo–potenza/coppia", "accel_curve_time_power", listOf(
-                        AccSeries("Pot.", accGreen,
+                    AccGraph("Tempo–potenza", "accel_curve_time_power", listOf(
+                        AccSeries("Potenza", accGreen,
                             samples.map { elapsedOf(it) to it.powerKw }, "power",
                             "${displayPowerKw.fmt(0)} kW"),
                         AccSeries("Coppia", accOrange,
@@ -449,19 +520,19 @@ internal fun AccelerationPanel(
                 },
                 { modifier ->
                     AccGraph("Giri–velocità", "accel_curve_rpm_speed", listOf(
-                        AccSeries("rpm→km/h", accCyan,
+                        AccSeries("Giri → velocità", accCyan,
                             samples.mapNotNull { sample -> sample.rpm?.let { it to sample.speedKmh } },
                             "accel_curve_rpm_speed", "${displayRpm.fmt(0)} rpm")
                     ), modifier = modifier, fontFactor = fontFactor) { selectedHelp = it }
                 },
                 { modifier ->
-                    AccGraph("Caratteristica potenza–giri", "accel_curve_power_rpm", listOf(
-                        AccSeries("kW", accGreen,
+                    AccGraph("Potenza–giri", "accel_curve_power_rpm", listOf(
+                        AccSeries("Potenza", accGreen,
                             samples.mapNotNull { sample ->
                                 val rpm = sample.rpm; val power = sample.powerKw
                                 if (rpm == null || power == null) null else rpm to power
-                            }, "accel_curve_power_rpm", "${displayPowerCv.fmt(0)} CV"),
-                        AccSeries("Nm", accOrange,
+                            }, "accel_curve_power_rpm", "${displayPowerCv.fmt(0)} CV · ${displayPowerKw.fmt(0)} kW"),
+                        AccSeries("Coppia", accOrange,
                             samples.mapNotNull { sample ->
                                 val rpm = sample.rpm; val torque = sample.torqueNm
                                 if (rpm == null || torque == null) null else rpm to torque
@@ -490,16 +561,16 @@ internal fun AccelerationPanel(
 
             // Parameters/report summary. Every cell is tappable.
             val params: List<@Composable (Modifier) -> Unit> = listOf(
-                { m -> AccMetric("MAP / boost", "${latest?.mapKpa.fmt(0)}/${latest?.boostRequestedKpa.fmt(0)}",
+                { m -> AccMetric("MAP/Boost", "${latest?.mapKpa.fmt(0)}/${latest?.boostRequestedKpa.fmt(0)}",
                     "kPa", "map", m, accCyan, fontFactor) { selectedHelp = it } },
-                { m -> AccMetric("Rail / pedale", "${latest?.railBar.fmt(0)} · ${latest?.pedalPct.fmt(0)}%",
+                { m -> AccMetric("Rail/Pedale", "${latest?.railBar.fmt(0)} · ${latest?.pedalPct.fmt(0)}%",
                     "bar · %", "rail", m, accOrange, fontFactor) { selectedHelp = it } },
-                { m -> AccMetric("MAF / EGT", "${latest?.mafGps.fmt(1)} · ${latest?.egtC.fmt(0)}°",
+                { m -> AccMetric("MAF/EGT", "${latest?.mafGps.fmt(1)} · ${latest?.egtC.fmt(0)}°",
                     "g/s · °C", "maf", m, accViolet, fontFactor) { selectedHelp = it } },
-                { m -> AccMetric("Acqua / olio", "${latest?.coolantC.fmt(0)}°/${latest?.oilC.fmt(0)}°",
+                { m -> AccMetric("Acqua/Olio", "${latest?.coolantC.fmt(0)}°/${latest?.oilC.fmt(0)}°",
                     "°C", "coolant", m, accCyan, fontFactor) { selectedHelp = it } },
                 { m -> AccMetric("Tensioni", "${latest?.ecuVoltage.fmt(1)}/${latest?.adapterVoltage.fmt(1)}",
-                    "V ECU/adatt.", "ecu_voltage", m, accYellow, fontFactor) { selectedHelp = it } },
+                    "V ECU/adattatore", "ecu_voltage", m, accYellow, fontFactor) { selectedHelp = it } },
                 { m -> AccMetric("DPF", "${latest?.dpfTriggerPct.fmt(0)}% · ${latest?.dpfPmGL.fmt(2)}",
                     "trigger · g/L", "dpf_trigger", m, accOrange, fontFactor) { selectedHelp = it } },
                 { m -> AccMetric("Qualità", qualityText, "${report?.sampleCount ?: samples.size} campioni",
@@ -509,21 +580,16 @@ internal fun AccelerationPanel(
                         best?.let { "Migliore ${it.label}: ${it.durationSec.fmt(2)} s (${it.source})" }
                             ?: "Nessun migliore salvato per ${config.label}",
                         onHelp = { selectedHelp = it }) {
-                        Text("MIGLIORE / DETTAGLI", color = muted,
-                            fontSize = (8.5f * fontFactor).sp, lineHeight = (9.5f * fontFactor).sp,
-                            fontWeight = FontWeight.Black, textAlign = TextAlign.Center, maxLines = 1,
-                            modifier = Modifier.fillMaxWidth())
-                        Text(best?.let { "${it.durationSec.fmt(2)} s" } ?: "—",
-                            color = Color.White, fontSize = (16f * fontFactor).sp,
-                            lineHeight = (17f * fontFactor).sp, fontWeight = FontWeight.Black,
-                            textAlign = TextAlign.Center, maxLines = 1,
-                            modifier = Modifier.fillMaxWidth().weight(1f)
-                                .wrapContentHeight(Alignment.CenterVertically))
-                        Text("tocca per storico", color = accYellow,
-                            fontSize = (8.5f * fontFactor).sp, lineHeight = (9.5f * fontFactor).sp,
-                            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { showDetails = true })
+                        FitText("MIGLIORE", 9f * fontFactor, muted,
+                            Modifier.fillMaxWidth(), FontWeight.Black, minSp = 7f)
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            FitText(best?.let { "${it.durationSec.fmt(2)} s" } ?: "—",
+                                19f * fontFactor, Color.White, Modifier.fillMaxWidth(),
+                                FontWeight.Black, minSp = 9f)
+                        }
+                        FitText("tocca: storico", 8.5f * fontFactor, accYellow,
+                            Modifier.fillMaxWidth().clickable { showDetails = true },
+                            FontWeight.Bold, minSp = 7f)
                     }
                 }
             )
@@ -562,25 +628,24 @@ private fun Stepper(
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = muted, fontSize = (8.5f * fontFactor).sp,
-            lineHeight = (9.5f * fontFactor).sp, fontWeight = FontWeight.Black, maxLines = 1)
+        FitText(label, 9f * fontFactor, muted, Modifier.fillMaxWidth(),
+            FontWeight.Black, minSp = 7.5f)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             OutlinedButton(onClick = onMinus, enabled = enabled,
                 modifier = Modifier.weight(0.55f).height(34.dp),
                 contentPadding = PaddingValues(0.dp)) {
-                Text("−10", fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Black)
+                FitText("−10", 12f * fontFactor, accCyan, Modifier.fillMaxWidth(), FontWeight.Black, minSp = 9f)
             }
-            Text("$value", color = Color.White, fontSize = (20f * fontFactor).sp,
-                lineHeight = (20f * fontFactor).sp, fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(0.75f))
+            FitText("$value", 22f * fontFactor, Color.White, Modifier.weight(0.75f),
+                FontWeight.Black, minSp = 12f)
             OutlinedButton(onClick = onPlus, enabled = enabled,
                 modifier = Modifier.weight(0.55f).height(34.dp),
                 contentPadding = PaddingValues(0.dp)) {
-                Text("+10", fontSize = (11f * fontFactor).sp, fontWeight = FontWeight.Black)
+                FitText("+10", 12f * fontFactor, accCyan, Modifier.fillMaxWidth(), FontWeight.Black, minSp = 9f)
             }
         }
-        Text("km/h", color = accCyan, fontSize = (8f * fontFactor).sp,
-            lineHeight = (9f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        FitText("km/h", 8.5f * fontFactor, accCyan, Modifier.fillMaxWidth(),
+            FontWeight.Bold, minSp = 7f)
     }
 }
 
@@ -589,9 +654,9 @@ private fun Preset(
     label: String, enabled: Boolean, fontFactor: Float,
     modifier: Modifier = Modifier, onClick: () -> Unit
 ) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.height(28.dp),
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxHeight(),
         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp)) {
-        Text(label, fontSize = (9.5f * fontFactor).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        FitText(label, 11f * fontFactor, accCyan, Modifier.fillMaxWidth(), FontWeight.Black, minSp = 8f)
     }
 }
 

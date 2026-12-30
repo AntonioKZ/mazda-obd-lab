@@ -753,7 +753,11 @@ data class AccelerationLayout(
     val splitsWeight: Float,
     val graphsWeight: Float,
     val paramsWeight: Float,
-    val compact: Boolean
+    val compact: Boolean,
+    val headlineColumns: Int,
+    val headlineRows: Int,
+    val paramsColumns: Int,
+    val paramsRows: Int
 ) {
     val totalWeight: Float get() = safetyWeight + controlsWeight + headlineWeight +
         splitsWeight + graphsWeight + paramsWeight
@@ -762,16 +766,40 @@ data class AccelerationLayout(
 fun accelerationLayout(widthDp: Float, heightDp: Float, fontScale: Float): AccelerationLayout {
     val landscape = widthDp > heightDp
     val compact = fontScale >= 1.5f || min(widthDp, heightDp) < 340f
+    // Screenshot HONOR 1.5.7 (~393x873 dp): safety/controls/headline were
+    // over-weighted while six headline cells were only ~58 dp wide. Portrait
+    // now gives controls three dedicated rows and headline metrics a 3x2 grid.
     return if (landscape) AccelerationLayout(
-        landscape = true, safetyWeight = 0.09f, controlsWeight = 0.15f,
-        headlineWeight = 0.17f, splitsWeight = 0.11f, graphsWeight = 0.34f,
-        paramsWeight = 0.14f, compact = compact
+        landscape = true, safetyWeight = 0.065f, controlsWeight = 0.185f,
+        headlineWeight = 0.155f, splitsWeight = 0.095f, graphsWeight = 0.35f,
+        paramsWeight = 0.15f, compact = compact,
+        headlineColumns = 6, headlineRows = 1, paramsColumns = 8, paramsRows = 1
     ) else AccelerationLayout(
-        landscape = false, safetyWeight = 0.09f, controlsWeight = 0.15f,
-        headlineWeight = 0.17f, splitsWeight = 0.11f, graphsWeight = 0.34f,
-        paramsWeight = 0.14f, compact = compact
+        landscape = false, safetyWeight = 0.042f, controlsWeight = 0.175f,
+        headlineWeight = 0.158f, splitsWeight = 0.088f, graphsWeight = 0.362f,
+        paramsWeight = 0.175f, compact = compact,
+        headlineColumns = 3, headlineRows = 2, paramsColumns = 4, paramsRows = 2
     )
 }
 
 internal fun fmt(value: Double, digits: Int): String =
     String.format(Locale.ROOT, "%.${digits}f", value)
+
+
+/** Conservative average glyph advance used to auto-fit essential labels/values. */
+fun accelerationTextWidthDp(text: String, fontSp: Float, bold: Boolean = true): Float {
+    val factor = if (bold) 0.64f else 0.56f
+    return text.length * fontSp * factor
+}
+
+fun accelerationAutoFitSp(
+    text: String,
+    availableWidthDp: Float,
+    maxSp: Float,
+    minSp: Float = 7f,
+    bold: Boolean = true
+): Float {
+    if (text.isEmpty() || availableWidthDp <= 0f) return minSp
+    val factor = if (bold) 0.64f else 0.56f
+    return min(maxSp, availableWidthDp / (text.length * factor)).coerceAtLeast(minSp)
+}

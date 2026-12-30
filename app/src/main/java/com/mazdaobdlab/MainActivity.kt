@@ -20,6 +20,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -1029,28 +1037,50 @@ class MainActivity : ComponentActivity() {
         if (tab == 7 || tab == 8 || tab == 9 || tab == 10) {
             // Keep Trips composed (invisible) so an armed/active recording continues in fullscreen.
             tripsContent(false, false)
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(Modifier.fillMaxWidth().height(36.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    OutlinedButton(onClick = { tab = 0 },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(36.dp)) { Text("‹ Schede") }
-                    FilterChip(selected = tab == 7, onClick = { tab = 7 }, label = { Text("Sport") }, modifier = Modifier.height(36.dp))
-                    FilterChip(selected = tab == 8, onClick = { tab = 8 }, label = { Text("Consumi") }, modifier = Modifier.height(36.dp))
-                    FilterChip(selected = tab == 9, onClick = { tab = 9 }, label = { Text("Grafici") }, modifier = Modifier.height(36.dp))
-                    FilterChip(selected = tab == 10, onClick = { tab = 10 }, label = { Text("Accel.") }, modifier = Modifier.height(36.dp))
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // Compact weighted bar: every destination/status/export stays visible
+                // at HONOR portrait width; no FilterChip minimum widths or overflow.
+                Row(Modifier.fillMaxWidth().height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val navItems = listOf(
+                        Triple("‹", -1, 0.55f), Triple("Sport", 7, 1f),
+                        Triple("Cons.", 8, 1f), Triple("Grafici", 9, 1.15f),
+                        Triple("Accel.", 10, 1f)
+                    )
+                    navItems.forEach { (label, destination, weight) ->
+                        val selected = tab == destination
+                        Surface(
+                            modifier = Modifier.weight(weight).fillMaxHeight()
+                                .clickable { tab = if (destination < 0) 0 else destination },
+                            shape = RoundedCornerShape(17.dp),
+                            color = if (selected) Color(0xFF35505E) else Color.Transparent,
+                            border = androidx.compose.foundation.BorderStroke(1.dp,
+                                if (selected) Color(0xFF67E6CE) else Color(0xFF5B7180))
+                        ) {
+                            Box(Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text(label, color = if (selected) Color.White else Color(0xFFB9CBD6),
+                                    fontSize = 11.sp, lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                                    maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
                     Text(when {
-                        source == "SIM" -> "SIMULAZIONE"
-                        source == "OBD" -> "OBD · " + when { coreOnly -> "Core"; focus -> "Diagnostico"; else -> "Completo" } +
-                            if (period > 0) " · $period ms" else ""
-                        else -> "Offline · collega in Live"
-                    }, color = muted, style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f), maxLines = 1)
+                        source == "SIM" -> "SIM"
+                        source == "OBD" -> "OBD·" + when { coreOnly -> "Core"; focus -> "Diag."; else -> "Full" }
+                        else -> "Offline"
+                    }, color = muted, fontSize = 10.sp, lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(0.85f), maxLines = 1, softWrap = false)
                     Button(onClick = { requestExport() },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(36.dp)) { Text("⇪ Esporta") }
+                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 1.dp),
+                        modifier = Modifier.weight(0.62f).fillMaxHeight()) {
+                        Text("⇪", fontSize = 15.sp, lineHeight = 16.sp,
+                            fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+                    }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (tab == 7) {
