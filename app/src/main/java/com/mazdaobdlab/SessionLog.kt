@@ -169,7 +169,7 @@ internal class MemorySessionLog(
                 .put("version_code", appVersionCode).put("build", build).put("commit", commit))
             .put("counts", JSONObject().put("events", sequence).put("dropped", dropped))
             .put("presence", JSONObject().put("raw", false).put("trip", generatedTrip != null).put("ecu", false)
-                .put("baseline", baselineFallback != null)
+                .put("baseline", baselineFallback != null).put("acceleration", false)
                 .put("trip_source", if (generatedTrip != null) "generated_from_session_snapshots" else "absent"))
             .put("trip_coverage", coverage.json)
             .put("baseline_origin", baselineOrigin.ifEmpty { if (baselineFallback != null) "auto_at_export" else "absent" })
@@ -190,7 +190,7 @@ internal class MemorySessionLog(
         val summary = "Sky-D Cockpit · log in memoria\n" +
             "Il log su file non è partito: ${LogRedaction.text(startupError)}\n" +
             "Eventi: $sequence; scartati per limite RAM: $dropped\n" +
-            "RAW/ECU non sono inclusi in questo fallback; viaggio ${if (generatedTrip != null) "generato dagli snapshot" else "assente"}.\n"
+            "RAW/ECU/accelerazioni-file non sono inclusi in questo fallback; viaggio ${if (generatedTrip != null) "generato dagli snapshot" else "assente"}. Gli eventi accelerazione restano in eventi.jsonl.\n"
         ZipOutputStream(outputStream.buffered()).use { zip ->
             fun add(name: String, bytes: ByteArray) {
                 val entry = ZipEntry(name); entry.time = exportedAt
@@ -443,6 +443,8 @@ internal class SessionLogger private constructor(
         var hasTrip = false
         var hasEcu = false
         var hasBaseline = false
+        var accelerationFiles = 0
+        var accelerationReports = 0
         var attachedBaselineOrigin = ""
         var attachedBaselineLabel = ""
         var attachedBaselineJson: JSONObject? = null
@@ -465,6 +467,13 @@ internal class SessionLogger private constructor(
                 "ecu" -> {
                     hasEcu = true
                     entries["ecu/" + safeName(file.name)] = sanitizeJson(file.readBytes())
+                }
+                "acceleration" -> {
+                    accelerationFiles++
+                    if (file.extension.equals("json", ignoreCase = true)) accelerationReports++
+                    val clean = if (file.extension.equals("json", ignoreCase = true))
+                        sanitizeJson(file.readBytes()) else sanitizeText(file.readBytes())
+                    entries["accelerazioni/" + safeName(file.name)] = clean
                 }
                 "baseline" -> {
                     hasBaseline = true
@@ -526,7 +535,9 @@ internal class SessionLogger private constructor(
             .put("truncated", truncated).put("session_limit_bytes", maxSessionBytes)
             .put("attachments", JSONArray(included))
             .put("presence", JSONObject().put("raw", hasRaw).put("trip", hasTrip).put("ecu", hasEcu)
-                .put("baseline", hasBaseline).put("trip_source", tripSource)
+                .put("baseline", hasBaseline).put("acceleration", accelerationFiles > 0)
+                .put("acceleration_files", accelerationFiles)
+                .put("acceleration_reports", accelerationReports).put("trip_source", tripSource)
                 .put("generated_missing_trip", recordedTripCsvs.isNotEmpty() && coverage.missingSnapshots > 0))
             .put("trip_coverage", coverage.json)
             .put("baseline_origin", if (hasBaseline) attachedBaselineOrigin.ifEmpty { "attached_in_session" } else "absent")
@@ -552,6 +563,7 @@ internal class SessionLogger private constructor(
             appendLine("Copertura viaggio: snapshot ${coverage.snapshotSamples}, coperti da registrato ${coverage.coveredSnapshots}, tratti mancanti generati ${coverage.missingSnapshots} (${coverage.missingSegments} segmenti); distanza registrata ${"%.2f".format(Locale.ROOT, coverage.recordedDistanceKm)} km, distanza snapshot totale ${"%.2f".format(Locale.ROOT, coverage.snapshotDistanceKm)} km")
             appendLine("ECU HS/MS/Mazda: ${if (hasEcu) "presente" else "non registrata in questa sessione"}")
             appendLine("Baseline: ${if (hasBaseline) "presente · origine ${attachedBaselineOrigin.ifEmpty { "attached_in_session" }} · ${attachedBaselineJson?.optString("label") ?: attachedBaselineLabel}" else "assente"}")
+            appendLine("Accelerazioni: ${if (accelerationFiles > 0) "$accelerationReports report JSON/CSV in accelerazioni/ (tempi OBD interpolati, potenza stimata, niente GPS/VIN)" else "nessun test completato in questa sessione"}")
             if (truncated) appendLine("ATTENZIONE: log troncato al limite di ${maxSessionBytes} byte")
             appendLine("Privacy: niente GPS, VIN o MAC Bluetooth completo. Il RAW contiene dati del veicolo.")
             appendLine("Per Antonio: invia questo ZIP a Giacomina; non servono altri export separati.")
@@ -577,6 +589,7 @@ internal class SessionLogger private constructor(
         log("export_all_completed", mapOf("bytes" to summary.bytes, "has_raw" to hasRaw,
             "has_trip" to hasTrip, "trip_source" to tripSource, "has_ecu" to hasEcu,
             "has_baseline" to hasBaseline, "baseline_origin" to attachedBaselineOrigin,
+            "acceleration_files" to accelerationFiles, "acceleration_reports" to accelerationReports,
             "trip_missing_snapshots" to coverage.missingSnapshots))
         flush()
     }
@@ -596,7 +609,9 @@ internal class SessionLogger private constructor(
             "obd_command", "decoded_snapshot", "ecu_row", "ecu_completed", "trip_started",
             "trip_stopped", "trip_segment_started", "baseline_saved", "baseline_auto_attached",
             "dtc_read_completed", "fuel_filter_event", "symptom_marker", "symptom_marker_note",
-            "live_start", "file_attached", "supported_pids"
+            "live_start", "file_attached", "supported_pids",
+            "acceleration_armed", "acceleration_started", "acceleration_completed",
+            "acceleration_cancelled", "acceleration_incomplete", "acceleration_report_saved"
         )
         private val processCounter = AtomicLong(0)
         const val DEFAULT_MAX_SESSION_BYTES = 25L * 1024 * 1024

@@ -5,10 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IndicatorHelpTest {
-    @Test fun everySportConsumptionAndChartIndicatorHasDetailedHelp() {
+    @Test fun everySportConsumptionChartAndAccelerationIndicatorHasDetailedHelp() {
         val ids = IndicatorHelpCatalog.sportIds + IndicatorHelpCatalog.consumptionIds +
-            IndicatorHelpCatalog.chartSeriesIds.values + listOf("chart_panel", "chart_model")
-        assertEquals(43, ids.toSet().size) // shared indicators reuse one explanation across tabs
+            IndicatorHelpCatalog.chartSeriesIds.values + IndicatorHelpCatalog.accelerationIds +
+            listOf("chart_panel", "chart_model")
+        assertEquals(55, ids.toSet().size) // shared indicators reuse one explanation across tabs
         ids.toSet().forEach { id ->
             val help = IndicatorHelpCatalog.require(id)
             assertTrue(id, help.title.isNotBlank())
@@ -25,7 +26,8 @@ class IndicatorHelpTest {
         assertEquals(18, IndicatorHelpCatalog.sportIds.size)
         assertEquals(20, IndicatorHelpCatalog.consumptionIds.size)
         assertEquals(19, IndicatorHelpCatalog.chartSeriesIds.size)
-        assertTrue(IndicatorHelpCatalog.all.size >= 43)
+        assertEquals(30, IndicatorHelpCatalog.accelerationIds.size)
+        assertTrue(IndicatorHelpCatalog.all.size >= 55)
     }
 
     @Test fun estimatesAndVisualBandsAreDeclaredNotDiagnoses() {
@@ -38,6 +40,9 @@ class IndicatorHelpTest {
                 .any { it in text })
         }
         assertTrue(IndicatorHelpCatalog.require("power").warning.contains("banco"))
+        assertTrue(IndicatorHelpCatalog.require("accel_safety").warning.contains("strada pubblica"))
+        assertTrue(IndicatorHelpCatalog.require("accel_time").warning.contains("GPS"))
+        assertTrue(IndicatorHelpCatalog.require("accel_curve_power_rpm").warning.contains("banco"))
         assertTrue(IndicatorHelpCatalog.require("gear").warning.contains("letta da 01A4"))
     }
 

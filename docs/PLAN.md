@@ -1,3 +1,9 @@
+## Sky-D Cockpit 1.5.7 · Accelerazioni
+Obiettivo: misurare accelerazioni ripetibili senza interazione in movimento e senza incoraggiare prove su strada. Scheda fullscreen/no-scroll con avviso permanente area chiusa/legale/passeggero; intervalli a passi 10 km/h da fermo e rolling, armamento validato, partenza automatica interpolata da timestamp 010D, split ogni 10 km/h, distanza/accelerazione g, marcia/cambi, potenza/coppia stimate, parametri motore/DPF, qualità campionamento/incertezza, quattro grafici inclusa caratteristica potenza–giri, report automatico, storico/migliore, export ZIP JSON/CSV senza GPS/VIN, annulla/ripeti e tooltip. Core rapido automatico solo offline; nessun cambio profilo/ricollegamento in movimento. Accettazione: test motore/split/interpolazione/incompleti/report/storico/export/layout/tooltip/simulatore, JVM/Python, APK stessa firma audit completo, commit/push/CI se osservabile, mock dichiarato, prova HONOR/simulatore e veicolo solo in area chiusa/legale come verdetto.
+
+## Sky-D Cockpit 1.5.6 · Tooltip indicatori e leggende Grafici
+Tooltip dettagliati su Sport/Consumi/Grafici e leggende a griglia senza sovrapposizioni; fullscreen/no-scroll preservato. Prova HONOR resta verdetto.
+
 ## Sky-D Cockpit 1.5.5 · Potenza, grafici, icona
 - Modello potenza fuel-LHV/rendimento variabile con controlli aria/dinamica, incertezza e calibrazione; Grafici temporali fullscreen; adaptive icon. Prova HONOR/veicolo resta verdetto.
 

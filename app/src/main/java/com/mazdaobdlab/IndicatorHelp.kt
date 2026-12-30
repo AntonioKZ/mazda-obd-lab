@@ -1,8 +1,7 @@
 package com.mazdaobdlab
 
 /**
- * Complete, testable inventory of every tappable indicator in Sport, Consumi
- * and Grafici. Text is deliberately explicit about source and uncertainty:
+ * Complete, testable inventory of every tappable indicator in Sport, Consumi, Grafici e Accelerazioni. Text is deliberately explicit about source and uncertainty:
  * a tooltip must never turn an estimate or a visual band into a diagnosis.
  */
 internal data class IndicatorHelp(
@@ -222,7 +221,68 @@ internal object IndicatorHelpCatalog {
             "Parametri che cambiano costo, autonomia, potenza dinamica e azzeramenti.",
             "Impostali da fermo; reset viaggio conserva il precedente, reset rifornimento va fatto al pieno.",
             "Capacità e massa devono essere realistiche; calibrazione 1,00 significa nessuna correzione.",
-            "Valori sbagliati qui rendono sbagliate le stime anche se i PID sono corretti.")
+            "Valori sbagliati qui rendono sbagliate le stime anche se i PID sono corretti."),
+        help("accel_safety", "Sicurezza test accelerazione", "regola d'uso", "Avviso obbligatorio della scheda Accelerazioni, non un sensore.",
+            "Ricorda che il test va fatto solo in area chiusa o legalmente idonea, con passeggero che gestisce il telefono.",
+            "Serve a evitare interazioni del conducente in movimento e prove improvvisate nel traffico.",
+            "Configura e arma da fermo o da passeggero; durante il test non servono tocchi, il report è automatico.",
+            "Non usare la strada pubblica come pista. Se le condizioni cambiano, interrompi in sicurezza: nessun tempo vale un rischio."),
+        help("accel_range", "Intervallo accelerazione", "km/h iniziale–finale", "Scelta utente a passi di 10 km/h: da fermo 0–30 fino a 0–200, oppure rolling come 40–100 e 60–120.",
+            "Definisce velocità di partenza e traguardo del cronometro.",
+            "Intervalli rolling riducono l'influenza della partenza e isolano ripresa, marce e potenza in un tratto preciso.",
+            "0–100 è il confronto classico; 40–100 e 60–120 sono utili per ripresa. Valori solo multipli di 10.",
+            "Confronta solo prove con stesso intervallo, sorgente, profilo, condizioni e carico: tempi OBD non sono tempi GPS certificati."),
+        help("accel_time", "Tempo accelerazione", "secondi (s)", "Timestamp delle risposte velocità 010D, con attraversamenti iniziale/finale interpolati linearmente fra campioni.",
+            "Tempo totale dall'inizio definito dall'app al raggiungimento della velocità finale.",
+            "È il risultato principale e permette confronti ripetibili se frequenza e condizioni sono simili.",
+            "Dipende da intervallo, marcia, temperatura, carico, pendenza, vento e aderenza; nessun valore universale è dichiarato.",
+            "Velocità OBD quantizzata e latenza ELM introducono incertezza dichiarata nel report: non è cronometraggio GPS o da pista."),
+        help("accel_split", "Split ogni 10 km/h", "s e m", "Attraversamenti interpolati di ogni soglia intermedia fra velocità iniziale e finale.",
+            "Tempo cumulativo, tempo del tratto di 10 km/h e distanza stimata a ogni soglia.",
+            "Mostra dove l'auto guadagna o perde: partenza, cambi marcia, calo di spinta o tratto finale.",
+            "I tratti in marce basse sono normalmente più brevi; vicino al traguardo possono allungarsi. Confronto indicativo.",
+            "Uno split anomalo da solo non diagnostica turbo, frizione o DPF: controlla marcia, pedale, MAP/boost e qualità campioni."),
+        help("accel_distance", "Distanza del test", "metri (m)", "Integrazione trapezoidale della velocità OBD 010D nel tempo, dal via al traguardo interpolato.",
+            "Distanza percorsa durante l'accelerazione misurata.",
+            "Aiuta a capire quanto spazio serve per raggiungere la velocità e a confrontare prove simili.",
+            "Cresce con tempo e velocità finale; pendenza e quantizzazione velocità influenzano la stima.",
+            "È una distanza calcolata da OBD, non GPS: buchi o campioni lenti aumentano l'errore e vanno dichiarati."),
+        help("accel_g", "Accelerazione media/massima", "m/s² e g", "Media da variazione velocità/tempo; massima da differenze velocità fra campioni con smoothing prudente.",
+            "Quanto rapidamente aumenta la velocità; 1 g equivale a circa 9,81 m/s².",
+            "La media riassume tutto il test, la massima descrive il picco di spinta dopo la partenza o in marcia bassa.",
+            "Valori dipendono fortemente da marcia e velocità; picchi da un solo campione OBD sono filtrati e restano indicativi.",
+            "Non è un accelerometro: pendenza, quantizzazione 1 km/h e latenza possono spostare il picco."),
+        help("accel_quality", "Qualità campionamento", "Hz, ms, ±s", "Intervalli reali fra campioni velocità, latenza risposta 010D e periodo ciclo OBD registrati nel test.",
+            "Frequenza effettiva, ritardo e incertezza temporale stimata del risultato.",
+            "Core rapido è consigliato perché più campioni rendono split, cambi e curve più affidabili.",
+            "Più Hz e minore latenza sono meglio; profili completi possono essere molto più lenti e allargare l'incertezza.",
+            "Se la frequenza è bassa, il tempo resta una stima OBD: non confrontarlo al centesimo con prove GPS o Core rapido."),
+        help("accel_curve_time_speed", "Grafico tempo–velocità", "s / km/h", "Campioni velocità 010D con timestamp; marker per split ogni 10 km/h e cambi marcia.",
+            "Come cresce la velocità dal via al traguardo.",
+            "La pendenza è l'accelerazione: tratti piatti possono coincidere con cambi, limitazioni o calo di spinta.",
+            "Curva normalmente crescente e più ripida all'inizio; piccoli gradini derivano dalla quantizzazione OBD.",
+            "Non interpolare mentalmente buchi lunghi: assenza di linea significa dato mancante, non velocità zero."),
+        help("accel_curve_time_power", "Grafico tempo–potenza/coppia", "s / kW / Nm", "Potenza e coppia stimate dal modello Sky-D (gasolio, aria e dinamica), allineate ai campioni del test.",
+            "Andamento nel tempo di potenza stimata e coppia stimata durante l'accelerazione.",
+            "Collega cambi marcia e split alla spinta disponibile; picco e media sono nel report.",
+            "La potenza sale con giri/carico e può cadere ai cambi; valori assoluti dipendono da calibrazione e condizioni.",
+            "È una stima stradale, non banco prova: non usarla come potenza ufficiale o diagnosi motore."),
+        help("accel_curve_rpm_speed", "Grafico giri–velocità", "rpm / km/h", "Regime 010C contro velocità 010D, con marker dei cambi marcia rilevati.",
+            "Traiettoria giri/velocità durante il test e rapporti effettivamente usati.",
+            "Ogni marcia forma una rampa; il salto verticale indica cambio e caduta giri.",
+            "Marce basse: giri salgono rapidamente con poca velocità; marce alte: rampa più distesa. Andamento indicativo.",
+            "Se la marcia è stimata e non letta da 01A4, marker e rampa vanno interpretati con cautela."),
+        help("accel_curve_power_rpm", "Curva caratteristica potenza–giri", "rpm / kW / CV", "Potenza stimata in funzione del regime, con punti del test e inviluppo per fasce di giri.",
+            "A quali giri il motore eroga la potenza stimata durante questa accelerazione.",
+            "Mostra zona di spinta utile e se il picco arriva prima del cambio marcia.",
+            "Nel diesel la potenza cresce fino a una zona alta poi può appiattirsi/calare; forma e picco sono indicativi.",
+            "Non è una curva al banco: marcia, carico, temperature, DPF e modello di stima influenzano i punti."),
+        help("accel_history", "Storico e miglior tempo", "s", "Report completati salvati localmente nell'app, separati per intervallo e sorgente OBD/SIM.",
+            "Miglior tempo e prove precedenti per lo stesso intervallo.",
+            "Permette confronti nel tempo dopo manutenzione o con condizioni simili, senza mescolare simulatore e auto reale.",
+            "Il migliore è solo il minimo registrato: carico, pendenza, vento, temperatura e profilo possono spiegarlo.",
+            "Non cancellare o confrontare prove con qualità molto diversa senza leggere frequenza, incertezza e condizioni.")
+
     ).associateBy { it.id }
 
     val sportIds: List<String> = listOf(
@@ -245,6 +305,15 @@ internal object IndicatorHelpCatalog {
         "maf_gps" to "maf", "fuel_gps" to "fuel_gps", "coolant_c" to "coolant",
         "oil_c" to "oil", "dpf_trigger_pct" to "dpf_trigger",
         "dpf_pm_g_l" to "dpf_pm", "dpf_distance_km" to "dpf_distance"
+    )
+
+    val accelerationIds: List<String> = listOf(
+        "accel_safety", "accel_range", "accel_time", "accel_split", "accel_distance",
+        "accel_g", "accel_quality", "accel_curve_time_speed", "accel_curve_time_power",
+        "accel_curve_rpm_speed", "accel_curve_power_rpm", "accel_history",
+        "speed", "rpm", "gear", "power", "torque", "map", "boost", "rail", "pedal",
+        "maf", "egt", "coolant", "oil", "ecu_voltage", "adapter_voltage",
+        "dpf_trigger", "dpf_pm", "dpf_distance"
     )
 
     fun require(id: String): IndicatorHelp =

@@ -2,6 +2,7 @@ package com.mazdaobdlab
 
 import java.util.Locale
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -10,13 +11,58 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
     private val start = nanos()
     private var mazdaHeader = false
     private var mazdaFilter = false
+    @Volatile private var launchStartNanos: Long? = null
+
+    /** Deterministic launch fixture for Accelerazioni: idle, 0–~125 km/h, hold, stop. */
+    fun startAccelerationDemo() { launchStartNanos = nanos() }
+    fun stopAccelerationDemo() { launchStartNanos = null }
+    fun accelerationDemoActive(): Boolean = launchStartNanos != null
+
+    private data class LaunchProfile(
+        val speedKmh: Double, val rpm: Double, val gear: Int,
+        val pedalPct: Double, val loadPct: Double
+    )
+
+    private fun launchProfile(): LaunchProfile? {
+        val started = launchStartNanos ?: return null
+        val t = (nanos() - started) / 1e9
+        val ratios = listOf(114.8, 60.4, 40.3, 28.4, 22.2, 18.0)
+        fun gearFor(speed: Double): Int = when {
+            speed < 36.0 -> 1
+            speed < 66.0 -> 2
+            speed < 96.0 -> 3
+            speed < 126.0 -> 4
+            speed < 158.0 -> 5
+            else -> 6
+        }
+        fun profile(speed: Double, pedal: Double, load: Double, idleRpm: Double = 850.0): LaunchProfile {
+            val gear = gearFor(speed)
+            val rpm = if (speed < 2.0) idleRpm else (speed * ratios[gear - 1]).coerceIn(1_150.0, 4_350.0)
+            return LaunchProfile(speed, rpm, gear, pedal, load)
+        }
+        return when {
+            t < 2.0 -> profile(0.0, 0.0, 14.0)
+            t < 18.0 -> {
+                val elapsed = t - 2.0
+                val speed = 132.0 * (1.0 - exp(-elapsed / 5.4))
+                profile(speed, 96.0, 92.0)
+            }
+            t < 21.0 -> profile(124.0 - (t - 18.0) * 1.5, 28.0, 38.0)
+            t < 29.0 -> {
+                val fraction = (t - 21.0) / 8.0
+                profile(119.5 * (1.0 - fraction) * (1.0 - fraction), 0.0, 12.0)
+            }
+            else -> profile(0.0, 0.0, 14.0)
+        }
+    }
 
     fun query(command: String): String {
         require(Obd.allowed(command) || LiveDiesel.permitted(command)) { "Comando non consentito" }
         val seconds = (nanos() - start) / 1e9
         val omega = Math.PI / 30
         val wave = sin(omega * seconds)
-        val speed = 54 + 36 * wave
+        val launch = launchProfile()
+        val speed = launch?.speedKmh ?: (54 + 36 * wave)
         val km = (54 * seconds + 36 * (1 - cos(omega * seconds)) / omega) / 3600
 
         if (command in LiveDiesel.setupCommands || command in LiveDiesel.restoreCommands) {
@@ -30,7 +76,7 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
         }
         if (LiveDiesel.channels.any { it.request == command }) {
             if (!extended || !mazdaHeader || !mazdaFilter) return "NO DATA"
-            val loadNow = 40 + 28 * wave
+            val loadNow = launch?.loadPct ?: (40 + 28 * wave)
             val payload = when (command) {
                 Diesel.PM.request -> hex(1800 + 8 * loadNow, 4)
                 Diesel.PM_GEN.request -> hex(2200 + 8 * loadNow, 4)
@@ -51,11 +97,12 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
         }
 
         if (extended) {
-            val load = 40 + 28 * wave
+            val load = launch?.loadPct ?: (40 + 28 * wave)
             val rail = hex(4200 + 100 * load, 4)
             val requested = hex(32 * (103 + load), 4)
             val measured = hex(32 * (103 + load - 2 * cos(omega * seconds)), 4)
-            val position = hex(load * 2, 2)
+            val pedal = launch?.pedalPct ?: load
+            val position = hex(pedal * 2.55, 2)
             val egr = hex(100 - load, 2)
             val grouped = mapOf(
                 "0166" to "41 66 01 " + hex(32 * load, 4) + " 00 00",
@@ -69,7 +116,7 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
                 "0171" to caf("417103" + position.replace(" ", "") + position.replace(" ", "") + "000000"),
                 "0173" to "41 73 01 27 10 00 00",
                 "0177" to "41 77 01 38 00 00 00",
-                "0178" to caf("41780F0BB80A2802130211"),
+                "0178" to caf("41780F" + hex((180 + load * 3.4) * 10, 4).replace(" ", "") + "0A2802130211"),
                 "017A" to caf("417A01006400000000"),
                 "017F" to caf("417F03000F42400003A98000000000"),
                 "0183" to caf("41830100C8000000000000"),
@@ -77,9 +124,9 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
                 "018B" to "41 8B 5D 00 0D 00 00 01 42",
                 "018C" to caf("418C3300203B7C00000000201CFFFF00000000"),
                 "0192" to "41 92 0F 01",
-                "019D" to "41 9D 00 32 00 32",
+                "019D" to "41 9D " + hex(load * 0.85, 4) + " " + hex(load * 0.85, 4),
                 "01A1" to caf("41A10100B4000000000000"),
-                "01A4" to "41 A4 03 20 07 9B"
+                "01A4" to "41 A4 03 " + hex((launch?.gear ?: 2) * 16.0, 2) + " 07 9B"
             )
             grouped[command]?.let { return it }
             when (command) {
@@ -120,12 +167,12 @@ class Simulator(private val extended: Boolean = false, private val nanos: () -> 
             "0160" -> "41 60 00 00 00 51"
             "0180" -> "41 80 00 00 00 01"
             "01A0" -> "41 A0 04 00 00 00"
-            "0104" -> "41 04 " + hex(100 + 50 * wave, 2)
+            "0104" -> "41 04 " + hex(launch?.let { it.loadPct * 2.55 } ?: (100 + 50 * wave), 2)
             "0105" -> "41 05 7F"
-            "010C" -> "41 0C " + hex(4 * (900 + 18 * speed), 4)
+            "010C" -> "41 0C " + hex(4 * (launch?.rpm ?: (900 + 18 * speed)), 4)
             "010D" -> "41 0D " + hex(speed, 2)
             "012F" -> "41 2F 99"
-            "015E" -> "41 5E " + hex(60 + 35 * wave, 4)
+            "015E" -> "41 5E " + hex(launch?.let { it.loadPct * 2.4 } ?: (60 + 35 * wave), 4)
             "017A" -> "41 7A 01 " + hex(500 + 200 * wave, 4) + " 00 00 00 00"
             "017C" -> "41 7C 01 " + hex(3000 + 500 * wave, 4) + " 00 00 00 00 00 00"
             "01A6" -> "41 A6 " + hex(1345678 + km * 10, 8)

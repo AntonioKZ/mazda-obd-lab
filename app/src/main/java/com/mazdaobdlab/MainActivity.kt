@@ -142,6 +142,51 @@ class MainActivity : ComponentActivity() {
         var smoothedAcceleration by remember { mutableStateOf<Double?>(null) }
         var lastRegenCountSeen by remember { mutableStateOf<Double?>(null) }
         var lastRegenActiveSeen by remember { mutableStateOf(false) }
+        var accelerationStartKmh by rememberSaveable { mutableIntStateOf(0) }
+        var accelerationFinalKmh by rememberSaveable { mutableIntStateOf(100) }
+        val accelerationEngine = remember { AccelerationEngine() }
+        var accelerationRefresh by remember { mutableIntStateOf(0) }
+        var accelerationMessage by remember { mutableStateOf("") }
+        val accelerationHistoryStore = remember {
+            AccelerationHistoryStore(File(noBackupFilesDir, "accelerazioni/storico.json"))
+        }
+        var accelerationHistory by remember { mutableStateOf(accelerationHistoryStore.load()) }
+        var accelerationSimulator by remember { mutableStateOf<Simulator?>(null) }
+        var lastAccelerationSampleAt by remember { mutableLongStateOf(0L) }
+        var savedAccelerationReportId by remember { mutableStateOf("") }
+        fun accelerationConfig() = AccelerationConfig(accelerationStartKmh, accelerationFinalKmh)
+        fun accelerationProfileLabel() = when {
+            coreOnly -> "Core rapido"
+            focus -> "Diagnostico rapido"
+            else -> "Completo"
+        }
+        fun saveAccelerationReport(report: AccelerationReport) {
+            if (!report.completed || savedAccelerationReportId == report.id) return
+            savedAccelerationReportId = report.id
+            runCatching {
+                val dir = File(noBackupFilesDir, "accelerazioni").apply { mkdirs() }
+                val jsonFile = File(dir, report.id + ".json")
+                val csvFile = File(dir, report.id + ".csv")
+                jsonFile.writeText(AccelerationExport.json(report), Charsets.UTF_8)
+                csvFile.writeText(AccelerationExport.csv(report), Charsets.UTF_8)
+                AppSessionLog.attach("acceleration", jsonFile,
+                    "Report accelerazione ${report.config.label}", "acceleration_completed")
+                AppSessionLog.attach("acceleration", csvFile,
+                    "Campioni accelerazione ${report.config.label}", "acceleration_completed")
+                accelerationHistory = accelerationHistoryStore.add(report)
+                AppSessionLog.log("acceleration_report_saved", mapOf(
+                    "report_id" to report.id, "range" to report.config.label,
+                    "duration_s" to report.durationSec, "distance_m" to report.distanceM,
+                    "source" to report.source, "profile" to report.profile,
+                    "sample_rate_hz" to report.sampleRateHz,
+                    "timing_uncertainty_s" to report.timingUncertaintySec,
+                    "peak_power_cv_estimate" to report.peakPowerCv))
+            }.onFailure { error ->
+                AppSessionLog.log("ui_error", mapOf("action" to "acceleration_report_save",
+                    "error" to (error.message ?: "save failed")))
+                accelerationMessage = "Report completato, ma salvataggio storico/export non riuscito."
+            }
+        }
         val gearEstimator = remember {
             val centers = GearEstimator.DEFAULT_CENTERS.toMutableMap()
             centers.keys.forEach { gear ->
@@ -315,6 +360,70 @@ class MainActivity : ComponentActivity() {
                 "dpf_pm_g_l" to freshDiesel(Diesel.PM),
                 "dpf_distance_km" to freshDiesel(Diesel.DISTANCE)
             ))).takeLast(20000)
+            if (accelerationEngine.active && speed != null) {
+                val speedSample = diagnosticSamples.lastOrNull { it.command == "010D" }
+                val sampleAt = speedSample?.elapsedMs ?: tick
+                if (sampleAt > lastAccelerationSampleAt) {
+                    lastAccelerationSampleAt = sampleAt
+                    val estimate = gearEstimator.estimate(freshBasic(0x0C), speed, freshBasic(0x49))
+                    val gear = actualGear ?: estimate.gear
+                    val gearSource = if (actualGear != null) "letta da 01A4"
+                        else estimate.source + " (${estimate.confidencePercent}%)"
+                    val before = accelerationEngine.state
+                    accelerationEngine.add(AccelerationSample(
+                        elapsedMs = sampleAt,
+                        utcMs = speedSample?.utcMs ?: System.currentTimeMillis(),
+                        speedKmh = speed,
+                        rpm = freshBasic(0x0C),
+                        gear = gear,
+                        gearSource = gearSource,
+                        pedalPct = freshBasic(0x49),
+                        powerKw = smoothedPower.engineKw,
+                        powerCv = smoothedPower.engineCv,
+                        wheelPowerKw = smoothedPower.wheelKw,
+                        torqueNm = smoothedPower.torqueNm,
+                        powerUncertaintyPct = smoothedPower.uncertaintyPercent,
+                        powerSource = smoothedPower.source + " · " + smoothedPower.confidence,
+                        mapKpa = freshSignal("0187_map_a_kpa"),
+                        boostRequestedKpa = freshSignal("0170_cmd_kpa"),
+                        railBar = freshSignal("016D_act_kpa")?.div(100.0),
+                        mafGps = freshSignal("0166_maf_gps"),
+                        egtC = freshSignal("0178_egt1_c"),
+                        coolantC = freshBasic(0x05),
+                        oilC = freshBasic(0x5C),
+                        ecuVoltage = freshBasic(0x42),
+                        adapterVoltage = adapterVoltage,
+                        dpfTriggerPct = freshSignal("018B_regen_trigger_pct"),
+                        dpfPmGL = freshDiesel(Diesel.PM),
+                        dpfDistanceKm = freshDiesel(Diesel.DISTANCE),
+                        dpfRegenCount = freshDiesel(Diesel.COUNT),
+                        dpfRegenFlag = freshDiesel(Diesel.FLAG),
+                        dpfDeltaPKpa = freshDiesel(Diesel.PRESSURE) ?: freshSignal("017A_delta_kpa"),
+                        source = source,
+                        profile = accelerationProfileLabel(),
+                        cyclePeriodMs = period.takeIf { it > 0 },
+                        speedLatencyMs = benchmark.meanMs?.toLong()
+                    ))
+                    accelerationRefresh++
+                    if (before == AccelerationState.ARMED &&
+                        accelerationEngine.state == AccelerationState.RUNNING) {
+                        AppSessionLog.log("acceleration_started", mapOf(
+                            "range" to accelerationEngine.config.label, "source" to source,
+                            "profile" to accelerationProfileLabel(),
+                            "start_method" to if (accelerationEngine.config.rolling)
+                                "rolling_interpolated" else "standing_1kmh_interpolated"))
+                    }
+                    accelerationEngine.report?.let { report ->
+                        when (report.state) {
+                            AccelerationState.COMPLETED -> saveAccelerationReport(report)
+                            AccelerationState.INCOMPLETE -> AppSessionLog.log("acceleration_incomplete", mapOf(
+                                "range" to report.config.label, "reason" to report.reason,
+                                "source" to report.source, "profile" to report.profile))
+                            else -> Unit
+                        }
+                    }
+                }
+            }
             persistConsumption()
         }
         val allExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -348,6 +457,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         fun stop(message: String) {
+            if (accelerationEngine.active) {
+                accelerationEngine.invalidate(SystemClock.elapsedRealtime(),
+                    "Connessione interrotta durante il test")
+                accelerationRefresh++
+                AppSessionLog.log("acceleration_incomplete", mapOf(
+                    "range" to accelerationEngine.config.label,
+                    "reason" to "disconnect", "message" to message))
+            }
+            accelerationSimulator?.stopAccelerationDemo()
             AppSessionLog.log("live_disconnect_requested", mapOf("message" to message, "source" to source))
             session?.cancel()
             transport?.close()
@@ -380,8 +498,9 @@ class MainActivity : ComponentActivity() {
         LifecycleStartEffect(Unit) {
             onStopOrDispose { AppSessionLog.log("live_lifecycle_stop"); stop("Sessione chiusa") }
         }
-        DisposableEffect(session, tab) {
-            if (session != null && tab == 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        DisposableEffect(session, tab, accelerationRefresh) {
+            if (session != null && (tab == 0 || tab == 10 || accelerationEngine.active))
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
@@ -412,7 +531,9 @@ class MainActivity : ComponentActivity() {
             devices = emptyList()
             val elm = device?.let { Elm(it) }
             transport = elm
-            val underlying: (String) -> String = elm?.let { it::query } ?: Simulator(extended = true)::query
+            val simulator = if (elm == null) Simulator(extended = true) else null
+            accelerationSimulator = simulator
+            val underlying: (String) -> String = elm?.let { it::query } ?: simulator!!::query
             val stamp = System.currentTimeMillis()
             sessionStamp = stamp
             sessionConsumption.reset()
@@ -677,6 +798,59 @@ class MainActivity : ComponentActivity() {
             }
             session?.start()
         }
+        fun armAcceleration() {
+            if (source.isEmpty()) {
+                accelerationMessage = "Collega OBD in Core rapido o avvia SIM prima di armare."
+                return
+            }
+            val config = accelerationConfig()
+            val error = accelerationEngine.arm(config, SystemClock.elapsedRealtime(), timedValues[0x0D]?.value)
+            if (error != null) {
+                accelerationMessage = error
+                accelerationRefresh++
+                return
+            }
+            lastAccelerationSampleAt = 0L
+            savedAccelerationReportId = ""
+            accelerationMessage = if (source == "SIM")
+                "SIM armato: partenza simulata tra circa 2 s; report automatico al traguardo."
+            else if (coreOnly) "Armato in Core rapido. Nessuna interazione in movimento."
+            else "Armato con profilo ${accelerationProfileLabel()}: qualità inferiore a Core rapido; nessuna interazione in movimento."
+            if (source == "SIM") accelerationSimulator?.startAccelerationDemo()
+            AppSessionLog.log("acceleration_armed", mapOf(
+                "range" to config.label, "start_kmh" to config.startKmh,
+                "final_kmh" to config.finalKmh, "source" to source,
+                "profile" to accelerationProfileLabel(),
+                "safety" to "closed_legal_area_passenger_no_interaction"))
+            accelerationRefresh++
+        }
+        fun cancelAcceleration() {
+            accelerationEngine.cancel(SystemClock.elapsedRealtime())
+            accelerationSimulator?.stopAccelerationDemo()
+            accelerationMessage = "Test annullato. Riarma solo da fermo o da passeggero in area chiusa/legale."
+            AppSessionLog.log("acceleration_cancelled", mapOf(
+                "range" to accelerationEngine.config.label, "source" to source,
+                "profile" to accelerationProfileLabel()))
+            accelerationRefresh++
+        }
+        fun repeatAcceleration() {
+            accelerationEngine.reset()
+            accelerationMessage = ""
+            accelerationRefresh++
+            armAcceleration()
+        }
+        fun useCoreForAcceleration() {
+            if (session == null) {
+                focus = true
+                coreOnly = true
+                accelerationMessage = "Core rapido impostato per la prossima connessione OBD/SIM."
+                AppSessionLog.log("live_profile_changed", mapOf(
+                    "profile" to "diagnostic_core", "reason" to "acceleration_tab_offline"))
+            } else {
+                accelerationMessage = "Per Core rapido disconnetti e ricollega da fermo: nessun cambio profilo in movimento."
+            }
+            accelerationRefresh++
+        }
         fun currentGuideState(): GuideState {
             val logger = AppSessionLog.current()
             return GuideState(
@@ -812,8 +986,17 @@ class MainActivity : ComponentActivity() {
                     })
             }
         }
+        LaunchedEffect(tab) {
+            if (tab == 10 && session == null && !coreOnly) {
+                focus = true
+                coreOnly = true
+                accelerationMessage = "Core rapido impostato automaticamente per Accelerazioni (sei offline)."
+                AppSessionLog.log("live_profile_changed", mapOf(
+                    "profile" to "diagnostic_core", "reason" to "acceleration_tab_offline_auto"))
+            }
+        }
         DisposableEffect(tab) {
-            val immersive = tab == 7 || tab == 8 || tab == 9
+            val immersive = tab == 7 || tab == 8 || tab == 9 || tab == 10
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.insetsController?.let { controller ->
                     if (immersive) {
@@ -843,7 +1026,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (tab == 7 || tab == 8 || tab == 9) {
+        if (tab == 7 || tab == 8 || tab == 9 || tab == 10) {
             // Keep Trips composed (invisible) so an armed/active recording continues in fullscreen.
             tripsContent(false, false)
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(6.dp),
@@ -857,6 +1040,7 @@ class MainActivity : ComponentActivity() {
                     FilterChip(selected = tab == 7, onClick = { tab = 7 }, label = { Text("Sport") }, modifier = Modifier.height(36.dp))
                     FilterChip(selected = tab == 8, onClick = { tab = 8 }, label = { Text("Consumi") }, modifier = Modifier.height(36.dp))
                     FilterChip(selected = tab == 9, onClick = { tab = 9 }, label = { Text("Grafici") }, modifier = Modifier.height(36.dp))
+                    FilterChip(selected = tab == 10, onClick = { tab = 10 }, label = { Text("Accel.") }, modifier = Modifier.height(36.dp))
                     Text(when {
                         source == "SIM" -> "SIMULAZIONE"
                         source == "OBD" -> "OBD · " + when { coreOnly -> "Core"; focus -> "Diagnostico"; else -> "Completo" } +
@@ -936,7 +1120,7 @@ class MainActivity : ComponentActivity() {
                                     "vehicle_mass_kg" to mass, "calibration_factor" to calibration))
                             }
                         )
-                    } else {
+                    } else if (tab == 9) {
                         ChartsPanel(chartSamples, chartMarkers, powerEstimate,
                             powerPeakSessionKw, powerPeakTripKw) {
                             val at = chartSamples.lastOrNull()?.elapsedMs ?: SystemClock.elapsedRealtime()
@@ -945,6 +1129,46 @@ class MainActivity : ComponentActivity() {
                                 "source" to "charts_panel", "chart_elapsed_ms" to at,
                                 "note" to "preventive_generic_marker"))
                         }
+                    } else {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val actualTimed = signalTimed["01A4_gear_actual"]
+                        val actualFresh = actualTimed?.value != null &&
+                            (actualTimed.ageMs(nowMs) ?: Long.MAX_VALUE) <= 20_000 &&
+                            actualTimed.effectiveQuality(nowMs) != ValueQuality.INVALID
+                        val estimate = gearEstimator.estimate(timedValues[0x0C]?.value,
+                            timedValues[0x0D]?.value, timedValues[0x49]?.value)
+                        AccelerationPanel(
+                            config = accelerationConfig(),
+                            onConfig = { config ->
+                                accelerationStartKmh = config.startKmh
+                                accelerationFinalKmh = config.finalKmh
+                                accelerationMessage = ""
+                            },
+                            engine = accelerationEngine,
+                            refresh = accelerationRefresh,
+                            currentSpeedKmh = timedValues[0x0D]?.value,
+                            currentRpm = timedValues[0x0C]?.value,
+                            currentGear = if (actualFresh) actualTimed?.value?.toInt() else estimate.gear,
+                            currentGearSource = if (actualFresh) "letta da 01A4"
+                                else estimate.source,
+                            currentPowerKw = powerEstimate?.engineKw,
+                            currentPowerCv = powerEstimate?.engineCv,
+                            currentTorqueNm = powerEstimate?.torqueNm,
+                            sourceLabel = when (source) {
+                                "SIM" -> "SIM simulatore"
+                                "OBD" -> "OBD veicolo"
+                                else -> "Offline"
+                            },
+                            profileLabel = accelerationProfileLabel(),
+                            connected = source.isNotEmpty(),
+                            coreActiveOrNext = coreOnly,
+                            message = accelerationMessage,
+                            history = accelerationHistory,
+                            onArm = { armAcceleration() },
+                            onCancel = { cancelAcceleration() },
+                            onRepeat = { repeatAcceleration() },
+                            onUseCoreNext = { useCoreForAcceleration() }
+                        )
                     }
                 }
             }
@@ -1032,7 +1256,7 @@ class MainActivity : ComponentActivity() {
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(6 to "Guida", 0 to "Live", 7 to "Sport", 8 to "Consumi", 9 to "Grafici", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
+                listOf(6 to "Guida", 0 to "Live", 7 to "Sport", 8 to "Consumi", 9 to "Grafici", 10 to "Accelerazioni", 5 to "ECU", 1 to "Motore", 2 to "Viaggi", 3 to "Diagnosi", 4 to "PID").forEach { (i, name) ->
                     FilterChip(selected = tab == i, onClick = { AppSessionLog.log("tab_changed", mapOf("from" to tab, "to" to i, "name" to name)); tab = i }, label = { Text(name) })
                 }
             }
